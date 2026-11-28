@@ -92,7 +92,10 @@ try {
     foreach ($assetPath in @("$root/net48/build/obj/OpenVisionLab.PackageConsumer.NetFrameworkSmoke/project.assets.json", "$root/net8-build/obj/OpenVisionLab.PackageConsumer.Smoke/project.assets.json", "$root/first-inspection/build/obj/OpenVisionLab.FirstInspection/project.assets.json")) {
         $assets = Get-Content -LiteralPath $assetPath -Raw | ConvertFrom-Json
         $actualSources = @($assets.project.restore.sources.PSObject.Properties.Name)
-        if ($actualSources.Count -ne 1 -or [IO.Path]::GetFullPath($actualSources[0]) -ine [IO.Path]::GetFullPath("$kit/feed")) { throw "Consumer did not use only the relocated kit source: $assetPath" }
+        # NuGet may record a local folder source with a trailing separator; compare the folder itself.
+        $expectedSource = [IO.Path]::GetFullPath("$kit/feed").TrimEnd('\', '/')
+        $actualSource = if ($actualSources.Count -eq 1) { [IO.Path]::GetFullPath($actualSources[0]).TrimEnd('\', '/') } else { '' }
+        if ($actualSources.Count -ne 1 -or $actualSource -ine $expectedSource) { throw "Consumer did not use only the relocated kit source: $assetPath; expected '$expectedSource', actual '$($actualSources -join "', '")'" }
     }
     $badConfig = "$root/wrong-source-kit"
     New-Item -ItemType Directory -Path $badConfig | Out-Null
