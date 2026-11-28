@@ -32,6 +32,7 @@ namespace OpenVisionLab.Inspection.Smoke
             yield return new SmokeCase("Smoke numerical assertions reject non-finite comparisons", TestNumericalAssertionBoundary);
             yield return new SmokeCase("Edge learning cache preserves exact settings and fresh-instance equivalence", TestEdgeLearningCachePrecision);
             yield return new SmokeCase("SIFT diagnostics survive success failure and repeated ROI execution", TestSiftExecutionDiagnostics);
+            yield return new SmokeCase("SIFT angle uses the template top edge and the MatchingTool sign", TestSiftAngleConvention);
             yield return new SmokeCase("Preprocessing releases failed clones and preserves caller images", TestPreprocessingFailureRecovery);
             yield return new SmokeCase("2D affine transform recovers a known matrix and drawings", TestAffineTransformKnownMatrix);
             yield return new SmokeCase("2D affine transform rejects collinear source teaching", TestAffineTransformDegenerateSource);
@@ -222,6 +223,119 @@ namespace OpenVisionLab.Inspection.Smoke
                     Require(!invalid.Metrics.ContainsKey("FeatureDetector.OrbFallback"), "Validation failure must not publish stale detector evidence.");
                 }
             }
+        }
+
+        private static void TestSiftAngleConvention()
+        {
+            using (Mat template = CreateSiftAngleTemplate())
+            {
+                Rect placement = new Rect(57, 41, template.Width, template.Height);
+                using (Mat unrotated = new Mat(300, 320, MatType.CV_8UC1, Scalar.All(0)))
+                {
+                    using (Mat target = new Mat(unrotated, placement))
+                    {
+                        template.CopyTo(target);
+                    }
+
+                    MatchingResult match = ExecuteSiftOnce(template, unrotated);
+                    Require(Math.Abs(match.Angle) < 1.0,
+                        FormattableString.Invariant($"An unrotated SIFT match must report about 0 degrees. Angle={match.Angle:R}"));
+                    RequireApproximately(match.Center.X, placement.X + (template.Width - 1) / 2.0, 1.0, "Unrotated SIFT center X changed.");
+                    RequireApproximately(match.Center.Y, placement.Y + (template.Height - 1) / 2.0, 1.0, "Unrotated SIFT center Y changed.");
+                }
+
+                // GetRotationMatrix2D is the rotation MatchingTool applies to its template, so the
+                // authored scene angle is also the angle MatchingTool reports for this target.
+                foreach (int authored in new[] { 15, -15 })
+                {
+                    using (Mat canvas = new Mat(400, 400, MatType.CV_8UC1, Scalar.All(0)))
+                    using (Mat rotated = new Mat())
+                    {
+                        Rect canvasPlacement = new Rect(100, 100, template.Width, template.Height);
+                        using (Mat target = new Mat(canvas, canvasPlacement))
+                        {
+                            template.CopyTo(target);
+                        }
+
+                        double templateCenterX = canvasPlacement.X + (template.Width - 1) / 2.0;
+                        double templateCenterY = canvasPlacement.Y + (template.Height - 1) / 2.0;
+                        Point2d expectedCenter;
+                        using (Mat rotation = Cv2.GetRotationMatrix2D(new Point2f(200, 200), authored, 1.0))
+                        {
+                            Cv2.WarpAffine(canvas, rotated, rotation, canvas.Size(), InterpolationFlags.Linear, BorderTypes.Constant, Scalar.All(0));
+                            expectedCenter = new Point2d(
+                                rotation.At<double>(0, 0) * templateCenterX + rotation.At<double>(0, 1) * templateCenterY + rotation.At<double>(0, 2),
+                                rotation.At<double>(1, 0) * templateCenterX + rotation.At<double>(1, 1) * templateCenterY + rotation.At<double>(1, 2));
+                        }
+
+                        MatchingResult sift = ExecuteSiftOnce(template, rotated);
+                        Console.WriteLine(FormattableString.Invariant($"MEASURE | SIFT authored angle={authored}; actual angle={sift.Angle:R} center=({sift.Center.X:R},{sift.Center.Y:R}) expected center=({expectedCenter.X:R},{expectedCenter.Y:R})"));
+                        RequireApproximately(sift.Angle, authored, 1.0, "SIFT must report the authored counter-clockwise rotation.");
+                        // The center only confirms that the rotated target was located; the RANSAC
+                        // homography of the selected detector leaves a few pixels of corner error.
+                        RequireApproximately(sift.Center.X, expectedCenter.X, 4.0, "Rotated SIFT center X changed.");
+                        RequireApproximately(sift.Center.Y, expectedCenter.Y, 4.0, "Rotated SIFT center Y changed.");
+
+                        using (MatchingTool matching = new MatchingTool())
+                        {
+                            matching.SetProperty(new MatchingToolProperty
+                            {
+                                USE_FIND_ANGLE = true,
+                                FIND_ANGLE_MIN = -30,
+                                FIND_ANGLE_MAX = 30,
+                                FIND_ANGLE = 5,
+                                SCORE_MIN = 0.5,
+                                NUM_MATCH = 1
+                            });
+                            matching.SetTemplateImage(template);
+                            using (VisionToolResult result = matching.Execute(rotated))
+                            {
+                                Require(result.Success && matching.results.Count == 1,
+                                    "MatchingTool must find the rotated SIFT fixture: " + result.Message);
+                                RequireApproximately(matching.results[0].Angle, authored, 1e-9, "MatchingTool must report the GetRotationMatrix2D angle.");
+                                RequireApproximately(sift.Angle, matching.results[0].Angle, 1.0, "SIFT and MatchingTool must report the same signed angle.");
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        private static MatchingResult ExecuteSiftOnce(Mat template, Mat source)
+        {
+            using (SiftTool tool = new SiftTool())
+            {
+                tool.SetProperty(new SiftToolProperty());
+                tool.SetTemplateImage(template);
+                using (VisionToolResult result = tool.Execute(source))
+                {
+                    Require(result.Success && tool.results.Count == 1, "SIFT angle fixture must produce one match: " + result.Message);
+                    Console.WriteLine(FormattableString.Invariant(
+                        $"MEASURE | SIFT detector sift={result.Metrics["FeatureDetector.Sift"]:R} orbFallback={result.Metrics["FeatureDetector.OrbFallback"]:R} angle={tool.results[0].Angle:R} score={tool.results[0].Score:R}"));
+                    return tool.results[0];
+                }
+            }
+        }
+
+        private static Mat CreateSiftAngleTemplate()
+        {
+            // Fixed-seed blocks and disks give SIFT/ORB stable corners that survive bilinear rotation.
+            Mat template = new Mat(200, 200, MatType.CV_8UC1, Scalar.All(40));
+            Random random = new Random(907);
+            for (int index = 0; index < 28; index++)
+            {
+                Scalar value = Scalar.All(70 + random.Next(186));
+                if (index % 2 == 0)
+                {
+                    Cv2.Rectangle(template, new Rect(random.Next(10, 160), random.Next(10, 160), random.Next(8, 34), random.Next(8, 34)), value, -1);
+                }
+                else
+                {
+                    Cv2.Circle(template, new Point(random.Next(16, 184), random.Next(16, 184)), random.Next(4, 15), value, -1);
+                }
+            }
+
+            return template;
         }
 
         private static void TestPreprocessingFailureRecovery()

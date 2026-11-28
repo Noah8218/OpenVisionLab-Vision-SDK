@@ -303,15 +303,22 @@ namespace OpenVisionLab.Vision2D.Tool
                         Point2f center = new Point2f(
                             (dst[0].X + dst[2].X) / 2,
                             (dst[0].Y + dst[2].Y) / 2);
-                        Size2f size2f = new Size2f(
-                            (float)Math.Sqrt(Math.Pow(dst[1].X - dst[0].X, 2) + Math.Pow(dst[1].Y - dst[0].Y, 2)),
-                            (float)Math.Sqrt(Math.Pow(dst[3].X - dst[0].X, 2) + Math.Pow(dst[3].Y - dst[0].Y, 2)));
-                        float angle = (float)(Math.Atan2(dst[1].Y - dst[0].Y, dst[1].X - dst[0].X) * 180 / Math.PI);
-                        RotatedRect rect = new RotatedRect(center, size2f, angle);
+                        // The projected template top edge (0,0)->(W-1,0) carries the in-plane
+                        // rotation. Image Y points down, so negate atan2 to report the
+                        // GetRotationMatrix2D convention shared with MatchingTool and
+                        // EdgeBasedTemplateMatchingTool: 0 for an unrotated match and positive
+                        // for counter-clockwise rotation.
+                        double angle = -Math.Atan2(dst[3].Y - dst[0].Y, dst[3].X - dst[0].X) * 180.0 / Math.PI;
+                        if (angle == 0.0)
+                        {
+                            // Report +0 rather than -0 for an exactly horizontal top edge.
+                            angle = 0.0;
+                        }
+
                         Rect2f bounding = CreateBoundingRect(dst);
                         double score = CalculateFeatureScore(inlierMask, goodMatches.Count);
 
-                        results.Add(new MatchingResult(results.Count + 1, score, center, bounding, rect.Angle));
+                        results.Add(new MatchingResult(results.Count + 1, score, center, bounding, angle));
                         ResetFeatureFailure();
                         ExecutionCancellationToken.ThrowIfCancellationRequested();
                     }

@@ -23,7 +23,7 @@ It includes 2D image-processing tools, 3D feature extraction and measurement alg
 
 ## Version
 
-Current source version: `v3.3.0-rc.3` (prerelease).
+Current source version: `v3.3.0-rc.4` (prerelease).
 
 This project is maintained using explicit version numbers. The source version is
 defined in [`Directory.Build.props`](../Directory.Build.props). CLR assembly identity
@@ -31,6 +31,10 @@ remains `3.0.0.0` for 3.x compatibility. A source update does not imply that a N
 package or binary release has been published.
 
 ### Recent version history
+
+#### `v3.3.0-rc.4` (2026-11-28)
+
+- Report the `SiftTool` match angle from the projected template top edge with the `MatchingTool` and `EdgeBasedTemplateMatchingTool` convention: 0 for an unrotated match, counter-clockwise positive. An unrotated match now reports 0° instead of 90°, and a rotation θ reports θ instead of 90° − θ; center and bounding box are unchanged.
 
 #### `v3.3.0-rc.3` (2026-11-16)
 
