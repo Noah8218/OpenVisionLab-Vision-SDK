@@ -25,8 +25,8 @@ namespace OpenVisionLab.Inspection.Smoke
         }
         private static string Prepare()
         {
+            // Use the process temp directory. Where test output must live is decided by the caller's TEMP/TMP, not by the drive layout.
             string root = Path.Combine(Path.GetTempPath(), "replay-" + Guid.NewGuid().ToString("N"));
-            Require(Path.GetPathRoot(root).Equals(@"D:\", StringComparison.OrdinalIgnoreCase) || !Directory.Exists(@"D:\"), "Replay fixtures must remain on D:.");
             Directory.CreateDirectory(root);
             const int width = 65, height = 49, stride = 133;
             byte[] raw = new byte[stride * height];

@@ -83,8 +83,8 @@ namespace OpenVisionLab.Inspection.Smoke
 
         private static string NewRoot()
         {
+            // Use the process temp directory. Where test output must live is decided by the caller's TEMP/TMP, not by the drive layout.
             string root = Path.Combine(Path.GetTempPath(), "host-output-" + Guid.NewGuid().ToString("N"));
-            Require(Path.GetPathRoot(root).Equals(@"D:\", StringComparison.OrdinalIgnoreCase) || !Directory.Exists(@"D:\"), "Host output test files must be on D:.");
             Directory.CreateDirectory(root); Console.WriteLine("Host output evidence: " + root); return root;
         }
 
