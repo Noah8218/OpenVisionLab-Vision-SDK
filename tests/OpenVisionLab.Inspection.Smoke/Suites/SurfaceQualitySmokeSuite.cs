@@ -18,6 +18,10 @@ namespace OpenVisionLab.Inspection.Smoke
             yield return new SmokeCase("Surface final quality cancels during added comparison and recovers", TestCancellation);
             yield return new SmokeCase("Surface retained fit floor separates trimming from full support without changing defaults", TestFitFloor);
             yield return new SmokeCase("Surface retained fit floor validates independent limits and preserves evidence across scales", TestFitFloorLimits);
+            yield return new SmokeCase("Surface quality limit distinguishes retained contamination from execution success across scales", TestResidualQuality);
+            yield return new SmokeCase("Surface quality limit validates inclusive missing and malformed evidence with cancellation recovery", TestResidualQualityGuards);
+            yield return new SmokeCase("Surface quality limit preserves ambiguous symmetric solutions and incomplete comparison", TestResidualSymmetry);
+            yield return new SmokeCase("Surface quality limit preserves occlusion support rejection and multiple original IDs", TestResidualOcclusion);
         }
 
         internal static SurfaceMatchSample[] Samples(IEnumerable<ThreeDPoint> points) => points.Select((p, i) => new SurfaceMatchSample(i, p)).ToArray();
@@ -189,6 +193,171 @@ namespace OpenVisionLab.Inspection.Smoke
                 RequireThrows<OperationCanceledException>(() => tool.Execute(input.Model, input.Scene, input.Seed, options, cancellation.Token));
                 Require(tool.Execute(input.Model, input.Scene, input.Seed, options).Success, "Refinement did not recover.");
             }
+        }
+
+
+        private static void TestResidualQuality()
+        {
+            var tool = new DeterministicSurfacePoseRefinementTool();
+            foreach (int count in new[] { 100, 120, 160, 200 })
+            foreach (double fraction in new[] { 0.2, 0.3, 0.4, 0.45 })
+            foreach (double scale in new[] { 0.01, 1.0, 1000.0 })
+            {
+                int seed = 9101 + count * 7 + (int)(fraction * 100);
+                var input = Contamination(count, seed, fraction, scale);
+                var options = Options((int)Math.Ceiling(count * 0.65), scale);
+                options.RefinementOptions.RetainedCorrespondenceFraction = 0.6;
+                options.RefinementOptions.MinimumRetainedCorrespondenceCount = 4;
+                var baseline = tool.Execute(input.Model, input.Scene, input.Seed, options);
+                Require(baseline.Success && baseline.MaximumTrimmedRmse == null && baseline.MeetsTrimmedRmseLimit == null, "Unrequested residual quality must remain unclassified.");
+                options.RefinementOptions.MaximumTrimmedRmse = 0.05 * scale;
+                var result = tool.Execute(input.Model, input.Scene, input.Seed, options);
+                Require(result.Success && result.MeetsTrimmedRmseLimit == (fraction <= 0.4), "Residual quality did not distinguish the frozen contamination boundary.");
+                Require(PoseError(result.Pose, baseline.Pose) == 0 && RotationCoefficientError(result.Pose, baseline.Pose) == 0
+                    && result.Coverage.InlierRmse == baseline.Coverage.InlierRmse && result.StopReason == baseline.StopReason, "A diagnostic limit changed the existing execution or pose.");
+                Require(result.Coverage.MatchedModelSampleCount == count && result.Coverage.Matches.All(m => m.ModelSampleOrder == m.SceneSampleOrder)
+                    && result.RetainedCorrespondenceCount == (int)Math.Ceiling(count * 0.6), "Raw physical IDs, support or fixed retained count changed.");
+                if (fraction <= 0.4)
+                    Require(PoseError(result.Pose, input.Truth) < 1e-8 * scale && RotationCoefficientError(result.Pose, input.Truth) < 1e-8, "Existing independent pose truth changed.");
+                else
+                {
+                    Require(PoseError(result.Pose, input.Truth) > 1e-8 * scale && result.StopReason == SurfacePoseRefinementStopReason.BoundsRejected, "The retained 45% pose failure was hidden.");
+                    RequireApproximately(result.TrimmedRmse.Value, 0.105 * scale, 1e-10 * scale, "Independent fixed-count residual differs from the authored geometry.");
+                }
+            }
+
+            // At 129 samples, rounding 40% contamination leaves 77 clean pairs but ceil(0.6*129) requires 78.
+            var odd = Contamination(129, 12011, 0.4);
+            var oddOptions = Options(84);
+            oddOptions.RefinementOptions.RetainedCorrespondenceFraction = 0.6;
+            oddOptions.RefinementOptions.MinimumRetainedCorrespondenceCount = 4;
+            oddOptions.RefinementOptions.MaximumTrimmedRmse = 0.05;
+            var oddResult = tool.Execute(odd.Model, odd.Scene, odd.Seed, oddOptions);
+            double expectedRmse = Math.Sqrt((77 * (0.03 * 0.03 + 0.02 * 0.02 + 0.01 * 0.01)
+                + 0.03 * 0.03 + 0.02 * 0.02 + 0.34 * 0.34) / 78);
+            Require(oddResult.Success && oddResult.RetainedCorrespondenceCount == 78 && oddResult.MeetsTrimmedRmseLimit == false
+                && PoseError(oddResult.Pose, odd.Truth) > 1e-8, "Odd-count contamination was silently treated as correct.");
+            RequireApproximately(oddResult.TrimmedRmse.Value, expectedRmse, 1e-10, "Odd-count residual differs from independent arithmetic.");
+        }
+
+        private static void TestResidualQualityGuards()
+        {
+            var input = Contamination(100, 9841, 0.4);
+            var options = Options(65);
+            options.RefinementOptions.RetainedCorrespondenceFraction = 0.6;
+            options.RefinementOptions.MinimumRetainedCorrespondenceCount = 4;
+            var tool = new DeterministicSurfacePoseRefinementTool();
+            var search = new DeterministicRigidSurfacePoseSearchTool();
+            var multiple = new DeterministicMultipleSurfaceMatchTool();
+            foreach (double invalid in new[] { -1.0, double.NaN, double.PositiveInfinity, double.NegativeInfinity })
+            {
+                options.RefinementOptions.MaximumTrimmedRmse = invalid;
+                Require(!tool.Execute(input.Model, input.Scene, input.Seed, options).Success
+                    && !search.Execute(input.Model, input.Scene, options).Success
+                    && !multiple.Execute(input.Model, input.Scene, new DeterministicMultipleSurfaceMatchOptions { PoseSearchOptions = options }).Success,
+                    "An invalid residual limit was accepted by an independent caller.");
+            }
+            options.RefinementOptions.MaximumTrimmedRmse = 0.05;
+            options.RefinementOptions.RetainedCorrespondenceFraction = null;
+            options.RefinementOptions.MinimumRetainedCorrespondenceCount = null;
+            Require(!tool.Execute(input.Model, input.Scene, input.Seed, options).Success
+                && !search.Execute(input.Model, input.Scene, options).Success
+                && !multiple.Execute(input.Model, input.Scene, new DeterministicMultipleSurfaceMatchOptions { PoseSearchOptions = options }).Success,
+                "A residual limit accepted disabled trimming.");
+            options.RefinementOptions.RetainedCorrespondenceFraction = 0.6;
+            options.RefinementOptions.MinimumRetainedCorrespondenceCount = 4;
+            options.MinimumMatchedSampleCount = 3;
+            var missing = tool.Execute(input.Model, input.Scene.Take(3).ToArray(), input.Seed, options);
+            Require(missing.Success && missing.TrimmedRmse == null && missing.MeetsTrimmedRmseLimit == false
+                && missing.StopReason == SurfacePoseRefinementStopReason.InsufficientCorrespondences, "Absent fixed-count evidence was declared within the limit.");
+            options.MinimumMatchedSampleCount = 65;
+            var valid = tool.Execute(input.Model, input.Scene, input.Seed, options);
+            Require(valid.Success && valid.MeetsTrimmedRmseLimit == true, "Valid recovery failed.");
+            options.RefinementOptions.MaximumTrimmedRmse = double.NaN;
+            Require(valid.MaximumTrimmedRmse == 0.05 && valid.MeetsTrimmedRmseLimit == true, "The result retained mutable quality policy.");
+
+            options.RefinementOptions.MaximumTrimmedRmse = 0.05;
+            using var cancellation = new CancellationTokenSource();
+            var canceling = new ReadProbe<SurfaceMatchSample>(input.Model, 150, cancellation);
+            RequireThrows<OperationCanceledException>(() => tool.Execute(canceling, input.Scene, input.Seed, options, cancellation.Token));
+            Require(tool.Execute(input.Model, input.Scene, input.Seed, options).MeetsTrimmedRmseLimit == true, "Canceled refinement did not recover.");
+
+            SurfaceMatchSample[] exact = Tetrahedron();
+            options = Options();
+            options.RefinementOptions.RetainedCorrespondenceFraction = 0.75;
+            options.RefinementOptions.MaximumTrimmedRmse = 0;
+            var zero = tool.Execute(exact, exact, Pose(0, 0, 0), options);
+            Require(zero.Success && zero.TrimmedRmse == 0 && zero.MeetsTrimmedRmseLimit == true, "The inclusive zero residual boundary failed.");
+        }
+
+        private static void TestResidualSymmetry()
+        {
+            SurfaceMatchSample[] cube = Samples(Enumerable.Range(0, 8).Select(i => new ThreeDPoint(
+                (i & 1) == 0 ? -1 : 1, (i & 2) == 0 ? -1 : 1, (i & 4) == 0 ? -1 : 1)));
+            SurfaceMatchSample[] scene = Samples(cube.Select(p => new ThreeDPoint(p.Position.X + 6, p.Position.Y - 3, p.Position.Z + 2)));
+            var options = Options(8);
+            options.MinimumRotationZDegrees = 0; options.MaximumRotationZDegrees = 90; options.RotationStepZDegrees = 90;
+            options.RefinementOptions.RetainedCorrespondenceFraction = 0.6;
+            options.RefinementOptions.MinimumRetainedCorrespondenceCount = 4;
+            options.RefinementOptions.MaximumTrimmedRmse = 1e-8;
+            options.AmbiguityOptions.MinimumRotationSeparationDegrees = 45;
+            options.AmbiguityOptions.MaximumRefinedCandidateCount = 1000;
+            var tool = new DeterministicRigidSurfacePoseSearchTool();
+            var result = tool.Execute(cube, scene, options);
+            Require(result.Success && result.Matched && result.RefinementEvidence.MeetsTrimmedRmseLimit == true
+                && result.FinalAmbiguityEvidence.ComparisonComplete && result.FinalAmbiguityEvidence.IsAmbiguous,
+                "A low residual was interpreted as resolved symmetric identity.");
+            foreach (RigidSurfacePose pose in new[] { result.Pose, result.FinalAmbiguityEvidence.AlternativePose })
+            foreach (SurfaceMatchSample sample in cube)
+            {
+                ThreeDPoint p = Transform(sample.Position, pose);
+                Require(scene.Any(s => Math.Abs(p.X - s.Position.X) < 1e-8 && Math.Abs(p.Y - s.Position.Y) < 1e-8
+                    && Math.Abs(p.Z - s.Position.Z) < 1e-8), "A symmetric candidate does not fit the independently authored point set.");
+            }
+            options.AmbiguityOptions.MaximumRefinedCandidateCount = 1;
+            var incomplete = tool.Execute(cube, scene, options);
+            Require(incomplete.Success && incomplete.Matched && incomplete.RefinementEvidence.MeetsTrimmedRmseLimit == true
+                && !incomplete.FinalAmbiguityEvidence.ComparisonComplete, "An exhausted comparison budget was treated as uniqueness.");
+            options.AmbiguityOptions.MaximumRefinedCandidateCount = 1000;
+            Require(tool.Execute(cube, scene, options).FinalAmbiguityEvidence.IsAmbiguous, "Symmetry comparison did not recover.");
+        }
+
+        private static void TestResidualOcclusion()
+        {
+            SurfaceMatchSample[] model = Samples(new[] { new ThreeDPoint(0,0,0), new ThreeDPoint(3,0,0), new ThreeDPoint(0,4,0),
+                new ThreeDPoint(0,0,5), new ThreeDPoint(2,3,1), new ThreeDPoint(4,1,2) });
+            int[] visible = { 0, 2, 3, 5 };
+            SurfaceMatchSample[] scene = Samples(visible.Select(i => new ThreeDPoint(model[i].Position.X + 6, model[i].Position.Y - 3, model[i].Position.Z + 2))
+                .Concat(new[] { new ThreeDPoint(50,-40,90) }));
+            var options = Options(4);
+            options.MinimumRotationZDegrees = 0; options.MaximumRotationZDegrees = 0;
+            options.MaximumCorrespondenceDistance = 1e-3;
+            options.RefinementOptions.RetainedCorrespondenceFraction = 0.6;
+            options.RefinementOptions.MinimumRetainedCorrespondenceCount = 4;
+            options.RefinementOptions.MaximumTrimmedRmse = 1e-8;
+            var tool = new DeterministicRigidSurfacePoseSearchTool();
+            var result = tool.Execute(model, scene, options);
+            Require(result.Success && result.Matched && result.RefinementEvidence.MeetsTrimmedRmseLimit == true
+                && result.Coverage.MatchedModelSampleCount == 4 && PoseError(result.Pose, Pose(6,-3,2)) < 1e-8
+                && RotationCoefficientError(result.Pose, Pose(6,-3,2)) < 1e-8, "Visible support lost the independent partial-object pose.");
+            Require(result.Coverage.Matches.Select(m => m.ModelSampleOrder).SequenceEqual(visible)
+                && result.Coverage.Matches.Select(m => m.SceneSampleOrder).SequenceEqual(Enumerable.Range(0, 4)), "Partial physical IDs changed.");
+            options.MinimumMatchedSampleCount = 5;
+            var rejected = tool.Execute(model, scene, options);
+            Require(rejected.Success && !rejected.Matched && rejected.RefinementEvidence == null, "Insufficient support was confused with execution failure or residual approval.");
+            options.MinimumMatchedSampleCount = 4;
+            Require(tool.Execute(model, scene, options).RefinementEvidence.MeetsTrimmedRmseLimit == true, "Support rejection did not recover.");
+
+            SurfaceMatchSample[] two = Samples(scene.Take(4).Select(p => p.Position)
+                .Concat(visible.Select(i => new ThreeDPoint(model[i].Position.X - 6, model[i].Position.Y + 3, model[i].Position.Z + 2))));
+            var multiple = new DeterministicMultipleSurfaceMatchTool().Execute(model, two, new DeterministicMultipleSurfaceMatchOptions
+            { PoseSearchOptions = options, MaximumMatchCount = 2, MaximumExpandedCandidateCount = 10000 });
+            Require(multiple.Success && multiple.Matches.Count == 2 && multiple.Matches.All(m => m.RefinementEvidence.MeetsTrimmedRmseLimit == true
+                && m.RefinementEvidence.MaximumTrimmedRmse == 1e-8), "Mapped multiple evidence lost its quality policy.");
+            Require(multiple.Matches.SelectMany(m => m.Coverage.Matches).Select(m => m.SceneSampleOrder).OrderBy(i => i)
+                .SequenceEqual(Enumerable.Range(0, 8)), "Multiple claims lost original scene IDs.");
+            options.RefinementOptions.MaximumTrimmedRmse = 100;
+            Require(multiple.Matches.All(m => m.RefinementEvidence.MaximumTrimmedRmse == 1e-8), "Mapped evidence retained a mutable limit.");
         }
 
         internal sealed class ReadProbe<T> : IReadOnlyList<T>

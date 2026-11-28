@@ -21,6 +21,9 @@ namespace OpenVisionLab.Vision3D.FeatureExtraction
 
         /// <summary>Optional independent trimmed-fit floor, at least 4 and no greater than model count. Requires a retained fraction. Null preserves the MinimumMatchedSampleCount floor; full-coverage support acceptance never changes.</summary>
         public int? MinimumRetainedCorrespondenceCount { get; set; }
+
+        /// <summary>Optional finite nonnegative quality limit for the final fixed-count trimmed RMSE, in the input XYZ unit. Requires trimming; null leaves quality unclassified. The limit provides diagnostic evidence for the Host and preserves pose selection, support, and execution success.</summary>
+        public double? MaximumTrimmedRmse { get; set; }
     }
 
     public enum SurfacePoseRefinementStopReason
@@ -64,6 +67,7 @@ namespace OpenVisionLab.Vision3D.FeatureExtraction
             UseSpatiallyBalancedFit = options?.RefinementOptions.UseSpatiallyBalancedFit ?? false;
             RetainedCorrespondenceFraction = options?.RefinementOptions.RetainedCorrespondenceFraction;
             MinimumRetainedCorrespondenceCount = options?.RefinementOptions.MinimumRetainedCorrespondenceCount;
+            MaximumTrimmedRmse = options?.RefinementOptions.MaximumTrimmedRmse;
             RetainedCorrespondenceCount = retainedCorrespondenceCount;
             InitialTrimmedRmse = initialTrimmedRmse;
             TrimmedRmse = trimmedRmse;
@@ -101,6 +105,7 @@ namespace OpenVisionLab.Vision3D.FeatureExtraction
             UseSpatiallyBalancedFit = source.UseSpatiallyBalancedFit;
             RetainedCorrespondenceFraction = source.RetainedCorrespondenceFraction;
             MinimumRetainedCorrespondenceCount = source.MinimumRetainedCorrespondenceCount;
+            MaximumTrimmedRmse = source.MaximumTrimmedRmse;
             RetainedCorrespondenceCount = source.RetainedCorrespondenceCount;
             InitialTrimmedRmse = source.InitialTrimmedRmse;
             TrimmedRmse = source.TrimmedRmse;
@@ -135,6 +140,10 @@ namespace OpenVisionLab.Vision3D.FeatureExtraction
         public double? InitialTrimmedRmse { get; }
         /// <summary>Fixed-count trimmed RMSE at the last accepted pose, separate from the raw full-coverage RMSE.</summary>
         public double? TrimmedRmse { get; }
+        public double? MaximumTrimmedRmse { get; }
+        /// <summary>Null when no quality limit was requested; otherwise true only when a final fixed-count trimmed RMSE exists and is within the inclusive limit. This residual check alone does not establish pose accuracy, support sufficiency, symmetry resolution, or physical identity.</summary>
+        public bool? MeetsTrimmedRmseLimit => MaximumTrimmedRmse.HasValue
+            ? TrimmedRmse.HasValue && TrimmedRmse.Value <= MaximumTrimmedRmse.Value : (bool?)null;
         /// <summary>Closest fixed-count seed-coverage pairs considered for the last attempted fit, which may have been rejected. Empty when trimming is disabled or no fit was attempted.</summary>
         public IReadOnlyList<SurfaceCoverageMatch> LastRetainedCorrespondences { get; }
         public int MinimumMatchedSampleCount { get; }
@@ -338,6 +347,10 @@ namespace OpenVisionLab.Vision3D.FeatureExtraction
             if (options.MinimumRetainedCorrespondenceCount.HasValue
                 && (!options.RetainedCorrespondenceFraction.HasValue || options.MinimumRetainedCorrespondenceCount.Value < 4))
                 throw new ArgumentException("An independent retained-fit minimum requires trimming and at least four correspondences.");
+            if (options.MaximumTrimmedRmse.HasValue
+                && (!options.RetainedCorrespondenceFraction.HasValue
+                    || !SurfaceMatchingContractValidation.IsFinite(options.MaximumTrimmedRmse.Value) || options.MaximumTrimmedRmse.Value < 0.0))
+                throw new ArgumentException("A trimmed RMSE quality limit requires trimming and a finite nonnegative value in the input XYZ unit.");
             if (options.RetainedCorrespondenceFraction.HasValue
                 && (!SurfaceMatchingContractValidation.IsFinite(options.RetainedCorrespondenceFraction.Value)
                     || options.RetainedCorrespondenceFraction.Value <= 0.5 || options.RetainedCorrespondenceFraction.Value >= 1.0))

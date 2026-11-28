@@ -41,7 +41,7 @@ internal static class Program
         {
             if (args.Length == 1 && (args[0] == "--help" || args[0] == "help"))
             {
-                WriteCommand(new { Status = "Help", Usage = "prepare <new-dir> | teach <dir> <new-bundle> | load <bundle> | inspect <bundle> <image> | qr configure/load/inspect/inspect-located | host prepare <new-dir>/load <host.json>/run <host.json> <new-dir>. Options: --cuda, --cancel-before, --cancel-after-ms N. Main file flow: translation-only and 8-bit gray/BGR/BGRA. Device-free host profile declares raw high-bit conversion. No automatic equipment OK." });
+                WriteCommand(new { Status = "Help", Usage = "prepare <new-dir> | teach <dir> <new-bundle> | load <bundle> | inspect <bundle> <image> | qr configure/load/inspect/inspect-located | host <action>. Options: --cuda, --cancel-before, --cancel-after-ms N. Main file flow: translation-only and 8-bit gray/BGR/BGRA. Device-free host profile declares raw high-bit conversion. No automatic equipment OK.", HostUsage = HostCommand.Usage });
                 return 0;
             }
             bool cuda = args.Contains("--cuda"), cancelBefore = args.Contains("--cancel-before");
@@ -92,19 +92,22 @@ internal static class Program
         }
         catch (OperationCanceledException error) when (cancellation.IsCancellationRequested)
         {
-            WriteCommand(new { ShotId = FailureShotId(), Host = error.Data["HostContext"], Outcome = HostOutcome.Canceled().WithFailure(error.Data["FailureStage"] as string ?? "Cancellation", "Canceled", error.GetType().FullName, error.Message), Status = "Canceled", Message = "Cancellation requested; no inspection value is published. Native calls may complete before cancellation is observed." });
-            return 130;
+            HostCommandFailure failure = HostCommandFailure.Resolve(error, HostOutcome.Canceled().WithFailure(error.Data["FailureStage"] as string ?? "Cancellation", "Canceled", error.GetType().FullName, error.Message));
+            WriteCommand(new { ShotId = FailureShotId(), Host = error.Data["HostContext"], failure.Outcome, CommandFailure = failure.CommandCause, Status = HostOutcome.ExitCode(failure.Outcome) == 3 ? "Faulted" : "Canceled", Message = "Cancellation requested; native calls may complete before cancellation is observed." });
+            return HostOutcome.ExitCode(failure.Outcome);
         }
         catch (Exception error) when (error.GetBaseException() is DllNotFoundException or EntryPointNotFoundException or BadImageFormatException)
         {
             Exception cause = error.GetBaseException();
-            WriteCommand(new { ShotId = FailureShotId(), Host = error.Data["HostContext"], Outcome = HostOutcome.Faulted("Backend", cause), Status = "BackendUnavailable", Error = cause.GetType().Name, cause.Message, InspectionPerformed = false });
-            return 3;
+            HostCommandFailure failure = HostCommandFailure.Resolve(error, HostOutcome.Faulted("Backend", cause));
+            WriteCommand(new { ShotId = FailureShotId(), Host = error.Data["HostContext"], failure.Outcome, CommandFailure = failure.CommandCause, Status = "BackendUnavailable", Error = cause.GetType().Name, cause.Message, InspectionPerformed = false });
+            return HostOutcome.ExitCode(failure.Outcome);
         }
         catch (Exception error)
         {
-            WriteCommand(new { ShotId = FailureShotId(), Host = error.Data["HostContext"], Outcome = HostOutcome.Faulted(error.Data["FailureStage"] as string ?? "InputOrExecution", error), Status = "InvalidInputOrSettings", Error = error.GetType().Name, error.Message });
-            return 3;
+            HostCommandFailure failure = HostCommandFailure.Resolve(error, HostOutcome.Faulted(error.Data["FailureStage"] as string ?? "InputOrExecution", error));
+            WriteCommand(new { ShotId = FailureShotId(), Host = error.Data["HostContext"], failure.Outcome, CommandFailure = failure.CommandCause, Status = "InvalidInputOrSettings", Error = error.GetType().Name, error.Message });
+            return HostOutcome.ExitCode(failure.Outcome);
         }
         finally
         {
@@ -427,7 +430,7 @@ internal static class Program
         using (VisionToolResult measured = gauge.Execute(image, token))
         {
             output.Stages.Add(StageOf("LineGauge", measured, stageStart));
-            if (!measured.Success) { output.Status = measured.ErrorCode == VisionToolErrorCode.LineGaugeEdgeNotFound ? "EdgeNotFound" : "ExecutionFailed"; output.Outcome = measured.ErrorCode == VisionToolErrorCode.LineGaugeEdgeNotFound ? HostOutcome.Completed(false, false) : HostOutcome.Faulted().WithFailure("LineGauge", measured.ErrorName, measured.Exception?.GetType().FullName, measured.Message); return output; }
+            if (!measured.Success) { output.Status = measured.ErrorCode == VisionToolErrorCode.LineGaugeEdgeNotFound ? "EdgeNotFound" : "ExecutionFailed"; output.Outcome = measured.ErrorCode == VisionToolErrorCode.LineGaugeEdgeNotFound ? HostOutcome.Completed(false, false).WithFailure("LineGauge", measured.ErrorName, measured.Exception?.GetType().FullName, measured.Message) : HostOutcome.Faulted().WithFailure("LineGauge", measured.ErrorName, measured.Exception?.GetType().FullName, measured.Message); return output; }
             LineGaugeSubpixelEvidence evidence = gauge.resultList.Single().SubpixelEvidence;
             if (!evidence.HasFit || !evidence.ProjectsX) throw new InvalidDataException("No accepted X projection subpixel fit.");
             if (!double.IsFinite(evidence.Slope) || !double.IsFinite(evidence.Intercept) || !double.IsFinite(evidence.OrthogonalRmse)) throw new InvalidDataException("Line measurement is non-finite.");

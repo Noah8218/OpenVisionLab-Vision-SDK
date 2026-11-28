@@ -6,6 +6,8 @@ namespace OpenVisionLab.Inspection.Smoke
     {
         private static int Main(string[] args)
         {
+            if (args.Length == 3 && args[0] == "--host-output-interruption") return HostOutputBundleSmokeSuite.InterruptedWriter(args[1], args[2]);
+            if (args.Length == 2 && args[0] == "--host-caliper-study") return HardeningEvaluation.RunHostCaliper(args[1]);
             string reportPath = null;
             if (args.Length >= 2 && args[args.Length - 2] == "--report" && !string.IsNullOrWhiteSpace(args[args.Length - 1]))
             {
@@ -79,6 +81,9 @@ namespace OpenVisionLab.Inspection.Smoke
                 runner.Run(CudaLocalOperationSmokeSuite.Cases());
                 runner.Run(Vision2DSmokeSuite.Cases());
                 runner.Run(CaliperSmokeSuite.Cases());
+                runner.Run(HostOutputBundleSmokeSuite.Cases());
+                runner.Run(SimilarityCalibrationSmokeSuite.Cases());
+                runner.Run(FrameReplaySmokeSuite.Cases());
                 runner.Run(FrameHostSmokeSuite.Cases());
                 runner.Run(QrCodeSmokeSuite.Cases());
                 runner.Run(EdgePoseRefinementSmokeSuite.Cases());

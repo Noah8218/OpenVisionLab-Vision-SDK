@@ -304,9 +304,7 @@ namespace OpenVisionLab.Vision2D.Tool
                 return false;
             }
 
-            if (!MatchingPoseGrid.TryValidate(property.USE_FIND_ANGLE, property.FIND_ANGLE_MIN, property.FIND_ANGLE_MAX, property.FIND_ANGLE,
-                property.USE_COARSE_TO_FINE_ANGLE_SEARCH, property.COARSE_ANGLE_STEP, property.USE_FIND_SCALE,
-                property.FIND_SCALE_MIN, property.FIND_SCALE_MAX, property.FIND_SCALE_STEP, out errorCode, out message)) return false;
+            if (!TryValidatePoseGrid(out errorCode, out message)) return false;
 
             if (UsePoseUniquenessValidation
                 && (property.NUM_MATCH != 1 || property.USE_MULTI_ROI
@@ -421,10 +419,19 @@ namespace OpenVisionLab.Vision2D.Tool
             return true;
         }
 
+        private bool TryValidatePoseGrid(out VisionToolErrorCode errorCode, out string message) => MatchingPoseGrid.TryValidate(property.USE_FIND_ANGLE, property.FIND_ANGLE_MIN, property.FIND_ANGLE_MAX, property.FIND_ANGLE,
+                property.USE_COARSE_TO_FINE_ANGLE_SEARCH, property.COARSE_ANGLE_STEP, property.USE_FIND_SCALE,
+                property.FIND_SCALE_MIN, property.FIND_SCALE_MAX, property.FIND_SCALE_STEP, out errorCode, out message);
+
         public override void Run()
         {
             ResetExecution();
             CurrentCancellationToken.ThrowIfCancellationRequested();
+            if (!TryValidatePoseGrid(out VisionToolErrorCode gridError, out string gridMessage))
+            {
+                SetMatchingFailure(gridError, gridMessage);
+                return;
+            }
             computeEvidence = OpenCvHelper.IsImageEmpty(imageSource) ? null : computeSession?.DescribeCpuExecution(CurrentCancellationToken);
             swTaktTimems.Restart();
 
@@ -2734,9 +2741,9 @@ namespace OpenVisionLab.Vision2D.Tool
                     warp.At<float>(0, 0) * model.Width / 2D + warp.At<float>(0, 1) * model.Height / 2D + warp.At<float>(0, 2) + left,
                     warp.At<float>(1, 0) * model.Width / 2D + warp.At<float>(1, 1) * model.Height / 2D + warp.At<float>(1, 2) + top);
                 if (!IsFinite(angle) || !IsFinite(scale) || scale <= 0D || !IsFinite(center.X) || !IsFinite(center.Y)
-                    || (property.USE_FIND_ANGLE && (angle < property.FIND_ANGLE_MIN || angle > property.FIND_ANGLE_MAX
+                    || (property.USE_FIND_ANGLE && (angle < Math.Min(property.FIND_ANGLE_MIN, property.FIND_ANGLE_MAX) || angle > Math.Max(property.FIND_ANGLE_MIN, property.FIND_ANGLE_MAX)
                         || Math.Abs(angle - candidate.Angle) > property.FIND_ANGLE))
-                    || (property.USE_FIND_SCALE && (scale < property.FIND_SCALE_MIN || scale > property.FIND_SCALE_MAX
+                    || (property.USE_FIND_SCALE && (scale < Math.Min(property.FIND_SCALE_MIN, property.FIND_SCALE_MAX) || scale > Math.Max(property.FIND_SCALE_MIN, property.FIND_SCALE_MAX)
                         || Math.Abs(scale - candidate.Scale) > property.FIND_SCALE_STEP))
                     || Math.Abs(center.X - candidate.TemplateCenter.X) > Math.Max(2, property.SEARCH_STEP)
                     || Math.Abs(center.Y - candidate.TemplateCenter.Y) > Math.Max(2, property.SEARCH_STEP)) return;

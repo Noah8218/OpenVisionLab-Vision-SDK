@@ -70,9 +70,19 @@ if (-not $VerifyOnly) {
         Prerequisites = @('.NET SDK selected by global.json (8.0.423), including net8 targeting/Windows x64 host packs', '.NET Framework 4.8 runtime and developer/reference assemblies for the x64 C# 7.3 consumer', 'Windows x64 and the existing native runtime installation prerequisites; no SDK/runtime installer is supplied')
         Boundary = 'Dependency feed candidate; completion requires fresh-cache restore/build/run. Local NuGet sources only do not prove network isolation or installation readiness. No publication or distribution clearance is granted.'
     } | ConvertTo-Json -Depth 12 | Set-Content -LiteralPath $manifestPath -Encoding utf8
-    $escapedFeed = [Security.SecurityElement]::Escape($feed)
-    [IO.File]::WriteAllText((Join-Path $root 'NuGet.Config'), "<configuration><packageSources><clear/><add key=`"offline`" value=`"$escapedFeed`"/></packageSources></configuration>")
+    # NuGet resolves this local source relative to the configuration file, including after relocation.
+    [IO.File]::WriteAllText((Join-Path $root 'NuGet.Config'), '<configuration><packageSources><clear/><add key="offline" value="feed"/></packageSources></configuration>')
 }
+
+$configPath = Join-Path $root 'NuGet.Config'
+if (-not (Test-Path -LiteralPath $configPath -PathType Leaf)) { throw 'Kit NuGet.Config is missing.' }
+[xml] $config = Get-Content -LiteralPath $configPath -Raw
+$configuration = $config.DocumentElement
+$sources = $configuration.SelectNodes('packageSources')
+if ($configuration.Name -cne 'configuration' -or $configuration.ChildNodes.Count -ne 1 -or $sources.Count -ne 1) { throw 'Kit configuration must contain only its local packageSources.' }
+$entries = $sources[0].ChildNodes
+if ($entries.Count -ne 2 -or $entries[0].Name -cne 'clear' -or $entries[0].Attributes.Count -ne 0 -or $entries[1].Name -cne 'add' -or
+    $entries[1].Attributes.Count -ne 2 -or $entries[1].GetAttribute('key') -cne 'offline' -or $entries[1].GetAttribute('value') -cne 'feed') { throw 'Kit source must be only the portable current-kit feed; external or stale sources are rejected.' }
 
 $manifest = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json
 if ($manifest.SchemaVersion -ne 1 -or $manifest.PackageVersion -cne $ExpectedVersion -or $manifest.SourceCommit -cne $ExpectedCommit) { throw 'Kit manifest version/source mismatch.' }

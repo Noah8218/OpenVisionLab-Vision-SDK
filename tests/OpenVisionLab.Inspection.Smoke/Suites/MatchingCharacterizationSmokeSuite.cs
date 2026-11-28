@@ -20,6 +20,7 @@ namespace OpenVisionLab.Inspection.Smoke
             yield return new SmokeCase("Matching hardening drains faulted and canceled workers before releasing shared images", TestWorkerDrain);
             yield return new SmokeCase("Matching DEV01 exhaustive and coarse obey declared angle ranges", TestPoseGridRanges);
             yield return new SmokeCase("Matching DEV01 active grid validation budget and recovery", TestPoseGridValidation);
+            yield return new SmokeCase("Matching R01 direct entry points reject aggregate grids before source access and recover", TestDirectPoseGridBudget);
             yield return new SmokeCase("Matching DEV01 iterator observes cancellation between rounded poses", TestGridIteratorCancellation);
             yield return new SmokeCase("Matching single ROI publishes global coordinates", TestSingleRoiCoordinates);
             yield return new SmokeCase("Matching multi ROI preserves ROI and result order", TestMultiRoiOrder);
@@ -326,6 +327,43 @@ namespace OpenVisionLab.Inspection.Smoke
                 SetGrid(settings, "USE_FIND_ANGLE", false); SetGrid(settings, "FIND_ANGLE", double.NaN);
                 using VisionToolResult recovered = tool.Execute(source);
                 Require(recovered.Success, "Invalid-to-valid recovery must ignore disabled angle/scale/coarse grids.");
+            }
+        }
+
+        private static void TestDirectPoseGridBudget()
+        {
+            using Mat template = CreatePattern(32, 28, false);
+            using Mat source = CreateSource(110, 85, template, new Rect(47, 31, template.Width, template.Height));
+            foreach (string entry in new[] { "Run", "ImagePyramidsSingleRun", "ImagePyramidsMultiRun", "EdgeRun" })
+            {
+                using OpenCvAlgorithmBase tool = CreateGridTool(template, entry == "EdgeRun", out object settings, out List<MatchingResult> results);
+                if (entry == "ImagePyramidsMultiRun") SetGrid(settings, "CvROIS", new List<Rect> { new Rect(0, 0, source.Width, source.Height) });
+                void Invoke()
+                {
+                    if (entry == "ImagePyramidsSingleRun") ((MatchingTool)tool).ImagePyramidsSingleRun();
+                    else if (entry == "ImagePyramidsMultiRun") ((MatchingTool)tool).ImagePyramidsMultiRun();
+                    else tool.Run();
+                }
+                void InvalidGrid()
+                {
+                    SetGrid(settings, "USE_FIND_ANGLE", true); SetGrid(settings, "FIND_ANGLE_MIN", -50); SetGrid(settings, "FIND_ANGLE_MAX", 50); SetGrid(settings, "FIND_ANGLE", 1D);
+                    SetGrid(settings, "USE_COARSE_TO_FINE_ANGLE_SEARCH", false);
+                    SetGrid(settings, "USE_FIND_SCALE", true); SetGrid(settings, "FIND_SCALE_MIN", 1D); SetGrid(settings, "FIND_SCALE_MAX", 2D); SetGrid(settings, "FIND_SCALE_STEP", .01D);
+                }
+                tool.SetSourceImage(source); Invoke();
+                Require(results.Count > 0, "Normal direct entry must produce its existing result: " + entry);
+                InvalidGrid();
+                // A disposed source is an allocation tripwire: an unguarded route fails before building a large grid.
+                tool.imageSource.Dispose();
+                Invoke();
+                Require(results.Count == 0 && tool.imageResult.Empty(), "Invalid direct execution must clear prior results and image: " + entry);
+                tool.imageSource = new Mat(); tool.SetSourceImage(source);
+                Invoke();
+                Require(results.Count == 0, "The same aggregate grid must be rejected with a valid source: " + entry);
+                SetGrid(settings, "USE_FIND_ANGLE", false); SetGrid(settings, "USE_FIND_SCALE", false);
+                SetGrid(settings, "FIND_ANGLE", double.NaN); SetGrid(settings, "FIND_SCALE_STEP", double.NaN);
+                Invoke();
+                Require(results.Count > 0, "Disabled axes must permit recovery on the same direct owner: " + entry);
             }
         }
 

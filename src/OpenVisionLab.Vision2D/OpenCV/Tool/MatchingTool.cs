@@ -75,9 +75,7 @@ namespace OpenVisionLab.Vision2D.Tool
                 return false;
             }
 
-            if (!MatchingPoseGrid.TryValidate(property.USE_FIND_ANGLE, property.FIND_ANGLE_MIN, property.FIND_ANGLE_MAX, property.FIND_ANGLE,
-                property.USE_COARSE_TO_FINE_ANGLE_SEARCH, property.COARSE_ANGLE_STEP, property.USE_FIND_SCALE,
-                property.FIND_SCALE_MIN, property.FIND_SCALE_MAX, property.FIND_SCALE_STEP, out errorCode, out message)) return false;
+            if (!TryValidatePoseGrid(out errorCode, out message)) return false;
 
             if (property.USE_FIND_ANGLE
                 && property.USE_COARSE_TO_FINE_ANGLE_SEARCH
@@ -118,6 +116,10 @@ namespace OpenVisionLab.Vision2D.Tool
             message = string.Empty;
             return true;
         }
+
+        private bool TryValidatePoseGrid(out VisionToolErrorCode errorCode, out string message) => MatchingPoseGrid.TryValidate(property.USE_FIND_ANGLE, property.FIND_ANGLE_MIN, property.FIND_ANGLE_MAX, property.FIND_ANGLE,
+                property.USE_COARSE_TO_FINE_ANGLE_SEARCH, property.COARSE_ANGLE_STEP, property.USE_FIND_SCALE,
+                property.FIND_SCALE_MIN, property.FIND_SCALE_MAX, property.FIND_SCALE_STEP, out errorCode, out message);
 
         protected override bool TryValidateAfterRun(out VisionToolErrorCode errorCode, out string message)
         {
@@ -852,6 +854,13 @@ namespace OpenVisionLab.Vision2D.Tool
         {
             swTaktTimems.Restart();
             results.Clear();
+            if (!owner.TryValidatePoseGrid(out _, out _))
+            {
+                owner.imageResult.Dispose();
+                owner.imageResult = new Mat();
+                swTaktTimems.Stop();
+                return false;
+            }
 
             if (OpenCvHelper.IsImageEmpty(imageSource))
             {
@@ -889,6 +898,13 @@ namespace OpenVisionLab.Vision2D.Tool
         {
             swTaktTimems.Restart();
             results.Clear();
+            if (!owner.TryValidatePoseGrid(out _, out _))
+            {
+                owner.imageResult.Dispose();
+                owner.imageResult = new Mat();
+                swTaktTimems.Stop();
+                return false;
+            }
 
             if (OpenCvHelper.IsImageEmpty(imageSource))
             {

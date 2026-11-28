@@ -5,6 +5,7 @@ param(
     [Parameter(Mandatory)][string] $ExpectedVersion,
     [Parameter(Mandatory)][string] $OutputDirectory,
     [string] $DependencySource,
+    [string] $NuGetConfig,
     [string] $CudaModule,
     [string] $CudaDiscoveryModule,
     [string] $CudaOldModule,
@@ -50,6 +51,10 @@ if (-not [string]::IsNullOrWhiteSpace($DependencySource)) {
     $sourceMapping = '<packageSourceMapping><packageSource key="isolated-sdk"><package pattern="OpenVisionLab.*"/></packageSource><packageSource key="dependencies"><package pattern="*"/></packageSource></packageSourceMapping>'
 }
 [IO.File]::WriteAllText($config, "<configuration><packageSources><clear/><add key=`"isolated-sdk`" value=`"$escapedFeed`"/>$dependencyEntry</packageSources>$sourceMapping</configuration>")
+if ($NuGetConfig) {
+    if ($DependencySource) { throw 'A selected NuGet.Config cannot be combined with DependencySource.' }
+    $config = (Resolve-Path -LiteralPath $NuGetConfig).Path
+}
 
 function Invoke-OwnedProcess([string] $Name, [string] $Executable, [string[]] $Arguments, [string] $Directory) {
     $info = [Diagnostics.ProcessStartInfo]::new($Executable)

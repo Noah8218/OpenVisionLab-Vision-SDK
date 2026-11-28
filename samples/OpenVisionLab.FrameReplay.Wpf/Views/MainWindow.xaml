@@ -1,0 +1,53 @@
+<Window x:Class="OpenVisionLab.FrameReplay.Views.MainWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:views="clr-namespace:OpenVisionLab.FrameReplay.Views"
+        Title="OpenVisionLab SDK · 프레임 재생 예제" Width="1060" Height="820" MinWidth="720" MinHeight="580" FontFamily="Segoe UI" FontSize="14" Background="{StaticResource PageBrush}" Foreground="{StaticResource TextBrush}"
+        UseLayoutRounding="True" SnapsToDevicePixels="True" views:CloseGuard.RequestCommand="{Binding CloseCommand}" views:CloseGuard.AllowClose="{Binding CanClose}">
+    <Window.InputBindings>
+        <KeyBinding Key="O" Modifiers="Control" Command="{Binding LoadCommand}" /><KeyBinding Key="R" Modifiers="Control" Command="{Binding RunCommand}" />
+        <KeyBinding Key="Escape" Command="{Binding StopCommand}" /><KeyBinding Key="T" Modifiers="Control" Command="{Binding TeachCommand}" /><KeyBinding Key="S" Modifiers="Control" Command="{Binding SaveSetupCommand}" />
+    </Window.InputBindings>
+    <DockPanel Margin="20">
+        <Border DockPanel.Dock="Bottom" BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,1,0,0" Padding="0,12,0,0">
+            <StackPanel>
+                <TextBlock Text="{Binding Status}" TextWrapping="Wrap" AutomationProperties.AutomationId="StatusText">
+                    <TextBlock.Style><Style TargetType="TextBlock"><Setter Property="Foreground" Value="{StaticResource TextBrush}" /><Style.Triggers><DataTrigger Binding="{Binding HasError}" Value="True"><Setter Property="Foreground" Value="{StaticResource FaultBrush}" /></DataTrigger></Style.Triggers></Style></TextBlock.Style>
+                </TextBlock>
+                <TextBlock Margin="0,6,0,0" Text="실제 카메라 없음 · 픽셀 기하와 품질을 분리 · 설비 판정 NotProvided" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap" />
+            </StackPanel>
+        </Border>
+        <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="0,0,10,12">
+            <StackPanel KeyboardNavigation.TabNavigation="Continue">
+                <TextBlock Text="프레임 재생" FontSize="25" FontWeight="SemiBold" />
+                <TextBlock Margin="0,6,0,18" Text="프로필과 입력을 불러오고, 명시적으로 재생한 뒤 표시 프레임을 티칭용으로 선택합니다." TextWrapping="Wrap" Foreground="{StaticResource MutedBrush}" />
+                <Label Content="호스트 프로필 경로" Target="{Binding ElementName=ProfileEditor}" Padding="0,0,0,6" />
+                <TextBox x:Name="ProfileEditor" Text="{Binding ProfilePath, UpdateSourceTrigger=PropertyChanged}" IsReadOnly="{Binding IsWorking}" HorizontalScrollBarVisibility="Auto" AutomationProperties.AutomationId="ProfilePath" AutomationProperties.Name="호스트 프로필 경로" />
+                <WrapPanel Margin="0,12,0,4">
+                    <Button Content="프로필 불러오기" Command="{Binding LoadCommand}" AutomationProperties.AutomationId="LoadProfile" />
+                    <Button Content="재생" Command="{Binding RunCommand}" AutomationProperties.AutomationId="RunReplay" />
+                    <Button Content="중지" Command="{Binding StopCommand}" AutomationProperties.AutomationId="StopReplay" />
+                    <Button Content="티칭 프레임 선택" Command="{Binding TeachCommand}" AutomationProperties.AutomationId="SelectTeaching" />
+                </WrapPanel>
+                <WrapPanel Margin="0,4,0,12" IsEnabled="{Binding CanEdit}">
+                    <StackPanel Margin="0,0,16,8"><Label Content="재생 모드" Padding="0,0,0,6" Target="{Binding ElementName=ModeEditor}" /><ComboBox x:Name="ModeEditor" Width="165" ItemsSource="{Binding Modes}" SelectedItem="{Binding SelectedMode, Mode=TwoWay}" AutomationProperties.AutomationId="ReplayMode" /></StackPanel>
+                    <CheckBox Content="station / fitted geometry 진단" IsChecked="{Binding Diagnostics, Mode=TwoWay}" VerticalAlignment="Center" Margin="0,20,16,8" AutomationProperties.AutomationId="Diagnostics" />
+                    <Button Content="설정 저장" Command="{Binding SaveSetupCommand}" VerticalAlignment="Bottom" AutomationProperties.AutomationId="SaveSetup" />
+                    <Button Content="기본값" Command="{Binding ResetSetupCommand}" VerticalAlignment="Bottom" AutomationProperties.AutomationId="ResetSetup" />
+                </WrapPanel>
+                <Expander Header="복원한 설정 · 읽기 전용" Margin="0,0,0,16" AutomationProperties.AutomationId="ProfileDetails">
+                    <TextBox Text="{Binding ProfileDetails, Mode=OneWay}" IsReadOnly="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" MaxHeight="220" Margin="0,8,0,0" AutomationProperties.Name="복원한 프로필 설정" />
+                </Expander>
+                <WrapPanel>
+                    <Border Width="465" Margin="0,0,14,14" Padding="12" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1" Background="{StaticResource SurfaceBrush}">
+                        <StackPanel><TextBlock Text="최신 표시 프레임" FontWeight="SemiBold" /><views:FramePreview Height="270" Margin="0,10,0,10" Frame="{Binding LatestFrame}" AutomationProperties.Name="최신 프레임 영상" /><TextBlock Text="{Binding LatestSummary}" TextWrapping="Wrap" /></StackPanel>
+                    </Border>
+                    <Border Width="465" Margin="0,0,0,14" Padding="12" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1" Background="{StaticResource SurfaceBrush}">
+                        <StackPanel><TextBlock Text="티칭용으로 선택한 프레임" FontWeight="SemiBold" /><views:FramePreview Height="270" Margin="0,10,0,10" Frame="{Binding TeachingFrame}" AutomationProperties.Name="고정한 티칭 프레임 영상" /><TextBlock Text="{Binding TeachingSummary}" TextWrapping="Wrap" /></StackPanel>
+                    </Border>
+                </WrapPanel>
+                <TextBlock Text="station 근거 · source pixel 좌표" FontWeight="SemiBold" Margin="0,4,0,8" />
+                <ListBox ItemsSource="{Binding DiagnosticLabels}" MaxHeight="180" HorizontalContentAlignment="Stretch" AutomationProperties.AutomationId="StationEvidence">
+                    <ListBox.ItemTemplate><DataTemplate><TextBlock Text="{Binding}" TextWrapping="Wrap" Margin="4" /></DataTemplate></ListBox.ItemTemplate>
+                </ListBox>
+            </StackPanel>
+        </ScrollViewer>
+    </DockPanel>
+</Window>

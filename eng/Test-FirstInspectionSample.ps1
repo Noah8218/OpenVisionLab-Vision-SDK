@@ -5,6 +5,7 @@ param(
     [Parameter(Mandatory)][string] $ExpectedVersion,
     [Parameter(Mandatory)][string] $OutputDirectory,
     [string] $DependencySource,
+    [string] $NuGetConfig,
     [string] $CudaModule,
     [string] $QrFixtureDirectory,
     [switch] $PackageSelectionOnly
@@ -146,7 +147,7 @@ function Change-Xml($Entries, [scriptblock] $Change) {
 
 try {
     $sample = Join-Path $repository 'samples/OpenVisionLab.FirstInspection'
-    foreach ($name in @('Program.cs', 'HostOutcome.cs', 'FrameSession.cs', 'HostCommand.cs', 'OpenVisionLab.FirstInspection.csproj')) { Copy-Item -LiteralPath (Join-Path $sample $name) -Destination $consumer }
+    foreach ($name in @('Program.cs', 'HostOutcome.cs', 'FrameSession.cs', 'HostCommand.cs', 'HostOutputBundle.cs', 'SimilarityCalibration.cs', 'ReplayProfile.cs', 'CaliperFrameInspector.cs', 'OpenVisionLab.FirstInspection.csproj')) { Copy-Item -LiteralPath (Join-Path $sample $name) -Destination $consumer }
     Assert-Case (-not (Select-String -LiteralPath (Join-Path $consumer 'OpenVisionLab.FirstInspection.csproj') -Pattern 'ProjectReference|Compile Include')) 'Consumer must use packages only.'
     $escapedFeed = [Security.SecurityElement]::Escape($feed)
     $config = Join-Path $consumer 'NuGet.Config'
@@ -158,6 +159,10 @@ try {
         $sourceMapping = '<packageSourceMapping><packageSource key="isolated-sdk"><package pattern="OpenVisionLab.*"/></packageSource><packageSource key="dependencies"><package pattern="*"/></packageSource></packageSourceMapping>'
     }
     [IO.File]::WriteAllText($config, "<configuration><packageSources><clear/><add key=`"isolated-sdk`" value=`"$escapedFeed`"/>$dependencyEntry</packageSources>$sourceMapping</configuration>")
+    if ($NuGetConfig) {
+        if ($DependencySource) { throw 'A selected NuGet.Config cannot be combined with DependencySource.' }
+        $config = (Resolve-Path -LiteralPath $NuGetConfig).Path
+    }
     $project = Join-Path $consumer 'OpenVisionLab.FirstInspection.csproj'
     foreach ($selection in @(@{ Name = 'version-omitted'; Value = $null }, @{ Name = 'version-empty'; Value = '' }, @{ Name = 'version-unavailable-cold'; Value = '0.0.0-selection-missing' })) {
         $arguments = @('restore', $project, '--artifacts-path', $build, '--configfile', $config)
@@ -185,7 +190,8 @@ try {
     }
     $scene = Join-Path $root 'scene'
     $bundle = Join-Path $root 'inspection.zip'
-    $null = Invoke-Sample 'help' @('--help') 0 'Help'
+    $help = Invoke-Sample 'help' @('--help') 0 'Help'
+    foreach ($action in @('verify-output','retry','bind-calibration','reset-calibration')) { Assert-Case ($help.HostUsage.Contains($action, [StringComparison]::Ordinal)) "Help is missing Host action $action." }
     $null = Invoke-Sample 'prepare' @('prepare', $scene) 0 'Prepared'
     $taught = Invoke-Sample 'teach' @('teach', $scene, $bundle) 0 'Taught'
     Assert-Inspection $taught.SelfCheck 0 0
@@ -211,6 +217,7 @@ try {
         Assert-Case ($absent.Stages[-1].ErrorName -eq $item[2] -and $null -eq $absent.Line) 'Stage error/absent measurement was replaced or stale.'
         if ($item[0] -eq 'pattern-absent') { Assert-Case ($null -eq $absent.Pose -and $null -eq $absent.BlobAreaPx) 'Failed localization published old values.' }
         if ($item[0] -eq 'mark-absent') { Assert-Case ($null -eq $absent.BlobAreaPx) 'Absent mark published a measurement.' }
+        if ($item[0] -eq 'edge-absent') { Assert-Case ($absent.Outcome.FailureStage -eq 'LineGauge' -and $absent.Outcome.ErrorCode -eq 'LineGaugeEdgeNotFound' -and $absent.Outcome.ErrorMessage -ceq $absent.Stages[-1].Message) 'LineGauge common Outcome must retain its original stage/code/message.' }
     }
     Assert-Inspection (Invoke-Sample 'recover-absence' @('inspect', $bundle, (Join-Path $scene 'translated.png')) 0 'Accepted') 18 11
     Record-Case 'F03' 'Pattern/mark/edge absence retains exact SDK errors and unexecuted nulls; normal recovery.' @('inspect-pattern-absent.stdout.log', 'inspect-mark-absent.stdout.log', 'inspect-edge-absent.stdout.log', 'recover-absence.stdout.log')
@@ -436,6 +443,76 @@ try {
     $savedHostJson = Get-Content -LiteralPath (Join-Path $root 'frame-host-run/result.json') -Raw
     $savedHostRun = $savedHostJson | ConvertFrom-Json
     Assert-Case ($savedHostJson.Trim() -ceq (Get-Content -LiteralPath (Join-Path $reports 'host-run.stdout.log') -Raw).Trim()) 'Host stdout and saved result JSON differ.'
+    $hostOutput = Join-Path $root 'frame-host-run'
+    $verified = Invoke-Sample 'host-verify-complete' @('host','verify-output',$hostOutput) 0 'Complete'
+    Assert-Case (-not $verified.InspectionPerformed -and $verified.Bundle.CommandId -ceq $hostRun.CommandId -and $verified.Bundle.VerifiedFiles -eq 14) 'Bundle verification executed inspection or lost identity/files.'
+    function Copy-HostOutput([string] $Name) {
+        $copy = Join-Path $root $Name
+        New-Item -ItemType Directory -Path $copy | Out-Null
+        Get-ChildItem -LiteralPath $hostOutput -File | Copy-Item -Destination $copy
+        return $copy
+    }
+    function Rehash-HostOutput([string] $Directory) {
+        $manifestPath = Join-Path $Directory 'bundle.manifest.json'
+        $manifest = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json
+        foreach ($entry in $manifest.Files) { $path = Join-Path $Directory $entry.Path; $entry.Bytes = (Get-Item -LiteralPath $path).Length; $entry.Sha256 = (Get-FileHash -LiteralPath $path).Hash }
+        $manifest | ConvertTo-Json -Depth 20 | Set-Content -LiteralPath $manifestPath -Encoding utf8
+        $markerPath = Join-Path $Directory 'complete.marker.json'
+        $marker = Get-Content -LiteralPath $markerPath -Raw | ConvertFrom-Json
+        $marker.ManifestSha256 = (Get-FileHash -LiteralPath $manifestPath).Hash
+        $marker | ConvertTo-Json | Set-Content -LiteralPath $markerPath -Encoding utf8
+    }
+    $relocatedOutput = Copy-HostOutput 'moved output 한글'
+    $null = Invoke-Sample 'host-verify-moved' @('host','verify-output',$relocatedOutput) 0 'Complete'
+    $partialOutput = Copy-HostOutput 'host-output-without-marker'
+    Remove-Item -LiteralPath (Join-Path $partialOutput 'complete.marker.json')
+    $null = Invoke-Sample 'host-verify-incomplete' @('host','verify-output',$partialOutput) 2 'Incomplete'
+    $retryOutput = Join-Path $root 'host-output-retry'
+    $retry = Invoke-Sample 'host-retry-output' @('host','retry',$hostProfile,$hostRun.CommandId,$retryOutput) 0 'HostInspected'
+    Assert-Case ($retry.RetryOfCommandId -ceq $hostRun.CommandId -and $retry.CommandId -cne $hostRun.CommandId -and -not (Test-Path -LiteralPath (Join-Path $partialOutput 'complete.marker.json'))) 'Retry lost lineage or overwrote the old output.'
+    $null = Invoke-Sample 'host-verify-retry' @('host','verify-output',$retryOutput) 0 'Complete'
+    $missingOutput = Copy-HostOutput 'host-output-missing-raw'
+    Remove-Item -LiteralPath (Join-Path $missingOutput ($hostRun.Outcomes[0].ShotId + '.raw'))
+    $null = Invoke-Sample 'host-verify-missing' @('host','verify-output',$missingOutput) 3 'Corrupt'
+    $tamperedOutput = Copy-HostOutput 'host-output-tampered'
+    $rawPath = Join-Path $tamperedOutput ($hostRun.Outcomes[0].ShotId + '.raw')
+    $bytes = [IO.File]::ReadAllBytes($rawPath); $bytes[0] = $bytes[0] -bxor 1; [IO.File]::WriteAllBytes($rawPath,$bytes)
+    $null = Invoke-Sample 'host-verify-tampered' @('host','verify-output',$tamperedOutput) 3 'Corrupt'
+    foreach ($field in @('SettingsRevision','ModelRevision')) {
+        $differentOutput = Copy-HostOutput "host-output-wrong-$field"
+        $resultPath = Join-Path $differentOutput 'result.json'
+        $differentResult = Get-Content -LiteralPath $resultPath -Raw | ConvertFrom-Json
+        $differentResult.Settings.$field = 'different-revision'
+        $differentResult | ConvertTo-Json -Depth 40 | Set-Content -LiteralPath $resultPath -Encoding utf8
+        Rehash-HostOutput $differentOutput
+        $null = Invoke-Sample "host-verify-wrong-$field" @('host','verify-output',$differentOutput) 3 'Corrupt'
+    }
+    $null = Invoke-Sample 'host-verify-recovery' @('host','verify-output',$hostOutput) 0 'Complete'
+    $wrongShotOutput = Copy-HostOutput 'host-output-wrong-shot'
+    $wrongShotPath = Join-Path $wrongShotOutput 'result.json'
+    $wrongShot = Get-Content -LiteralPath $wrongShotPath -Raw | ConvertFrom-Json
+    $wrongShot.Outcomes[0].Context.ShotId = 'another-shot'
+    $wrongShot | ConvertTo-Json -Depth 40 | Set-Content -LiteralPath $wrongShotPath -Encoding utf8
+    Rehash-HostOutput $wrongShotOutput
+    $null = Invoke-Sample 'host-verify-wrong-shot' @('host','verify-output',$wrongShotOutput) 3 'Corrupt'
+    $unsafeOutput = Copy-HostOutput 'host-output-unsafe-path'
+    $unsafeManifestPath = Join-Path $unsafeOutput 'bundle.manifest.json'
+    $unsafeManifest = Get-Content -LiteralPath $unsafeManifestPath -Raw | ConvertFrom-Json
+    $unsafeManifest.Files[0].Path = '..\outside.raw'
+    $unsafeManifest | ConvertTo-Json -Depth 20 | Set-Content -LiteralPath $unsafeManifestPath -Encoding utf8
+    $unsafeMarkerPath = Join-Path $unsafeOutput 'complete.marker.json'
+    $unsafeMarker = Get-Content -LiteralPath $unsafeMarkerPath -Raw | ConvertFrom-Json
+    $unsafeMarker.ManifestSha256 = (Get-FileHash -LiteralPath $unsafeManifestPath).Hash
+    $unsafeMarker | ConvertTo-Json | Set-Content -LiteralPath $unsafeMarkerPath -Encoding utf8
+    $null = Invoke-Sample 'host-verify-unsafe-path' @('host','verify-output',$unsafeOutput) 3 'Corrupt'
+    $malformedOutput = Copy-HostOutput 'host-output-malformed-marker'
+    [IO.File]::WriteAllText((Join-Path $malformedOutput 'complete.marker.json'),'{"SchemaVersion":')
+    $null = Invoke-Sample 'host-verify-malformed-marker' @('host','verify-output',$malformedOutput) 3 'Corrupt'
+    $locked = [IO.File]::Open((Join-Path $hostOutput 'result.json'),'Open','ReadWrite','None')
+    try { $null = Invoke-Sample 'host-verify-locked-file' @('host','verify-output',$hostOutput) 3 'InvalidInputOrSettings' }
+    finally { $locked.Dispose() }
+    $null = Invoke-Sample 'host-verify-lock-recovery' @('host','verify-output',$hostOutput) 0 'Complete'
+    Record-Case 'DEV08-bundle-verification' 'Read-only complete marker, exact required file bytes/hash and cross-file command/shot/profile/model/teaching identity; moved Korean/space directory, interrupted marker, missing/raw byte corruption, internally rehashed revision contradictions, original recovery. Process interruption has a separate source smoke case; physical power loss and real capacity exhaustion are not asserted.' @('host-verify-complete.stdout.log','host-verify-moved.stdout.log','host-verify-incomplete.stdout.log','host-verify-missing.stdout.log','host-verify-tampered.stdout.log','host-verify-wrong-SettingsRevision.stdout.log','host-verify-wrong-ModelRevision.stdout.log','host-verify-recovery.stdout.log')
     foreach ($shot in (@($hostRun.Outcomes) + @($savedHostRun.Outcomes))) {
         $measurement = $shot.Outcome.Evidence.Measurement
         $size = $measurement.InputImageSize
@@ -471,6 +548,35 @@ try {
     $singleRun = Invoke-Sample 'host-single-run' @('host', 'run', $singleProfile, (Join-Path $root 'frame-host-single')) 0 'HostInspected'
     Assert-Case ($singleRun.AcceptedCount -eq 1 -and $singleRun.TerminalCount -eq 1 -and $singleRun.ShutdownComplete) 'Single-shot Host route did not produce exactly one correlated terminal outcome.'
     Record-Case 'HCLI01-correlated-device-free-workflow' 'Package-only managed prepare/load, copied padded Gray16 callback input, real caliper execution, independent size/station/normal/edge expectations in identical stdout/saved JSON, immutable full context, opaque display, explicit teach selection, hashes, native identities and restored fresh-process run; explicit single-shot preference/load/real execution.' @('host-load.stdout.log', 'host-run.stdout.log', 'host-run-restored.stdout.log', 'host-single-load.stdout.log', 'host-single-run.stdout.log')
+    $calibrationFile = Join-Path $hostInput 'synthetic-similarity.json'
+    [ordered]@{ Version=1; CalibrationId='synthetic-calibration'; Revision='r1'; CameraId=$hostRun.Settings.CameraId; SettingsRevision=$hostRun.Settings.SettingsRevision; Width=$hostRun.Settings.Width; Height=$hostRun.Settings.Height; Unit='mm'; UnitsPerPixel=0.2; RotationDegrees=0; PixelOriginX=0; PixelOriginY=0; PhysicalOriginX=10; PhysicalOriginY=20; PixelXAxisSign=1; PixelYAxisSign=1; TransformKind='Similarity' } | ConvertTo-Json | Set-Content -LiteralPath $calibrationFile -Encoding utf8
+    $boundProfile = Join-Path $hostInput 'bound-host.json'
+    $bound = Invoke-Sample 'host-bind-calibration' @('host','bind-calibration',$hostProfile,$calibrationFile,$boundProfile) 0 'CalibrationBoundOnly'
+    Assert-Case (-not $bound.InspectionPerformed -and -not $bound.ProbePerformed -and $bound.Settings.CalibrationRevision -eq 'r1') 'Binding calibration ran inspection or lost its confirmed revision.'
+    $boundLoaded = Invoke-Sample 'host-load-calibration' @('host','load',$boundProfile) 0 'HostLoadedOnly'
+    Assert-Case ($boundLoaded.Settings.Calibration.CalibrationId -eq 'synthetic-calibration' -and -not $boundLoaded.InspectionPerformed) 'A fresh process did not restore the bound calibration visibly without execution.'
+    $physicalRun = Invoke-Sample 'host-run-calibration' @('host','run',$boundProfile,(Join-Path $root 'host-physical-output')) 0 'HostInspected'
+    foreach ($shot in $physicalRun.Outcomes) {
+        $physical = $shot.Outcome.Evidence.Physical; $pixels = $shot.Outcome.Evidence.Measurement
+        Assert-Case ($physical.Evaluation -eq 'Evaluated' -and $physical.Unit -eq 'mm' -and $physical.CalibrationSnapshot.Revision -eq 'r1' -and $shot.Context.CalibrationRevision -eq 'r1') 'Physical result lost calibration identity or unit.'
+        Assert-Case ([Math]::Abs($physical.Line.SignedDistance - (20 + 0.2 * $pixels.Line.SignedDistance)) -lt 1e-10 -and $physical.SourcePixels.Line.SignedDistance -eq $pixels.Line.SignedDistance) 'Independent uniform scale/origin line conversion or source pixel preservation differs.'
+    }
+    $staleProfile = Join-Path $hostInput 'stale-calibration-host.json'
+    $staleCalibration = Get-Content -LiteralPath $boundProfile -Raw | ConvertFrom-Json
+    $staleCalibration.Calibration.Revision = 'r2'
+    $staleCalibration | ConvertTo-Json -Depth 20 | Set-Content -LiteralPath $staleProfile -Encoding utf8
+    $staleRun = Invoke-Sample 'host-run-stale-calibration' @('host','run',$staleProfile,(Join-Path $root 'host-stale-physical-output')) 0 'HostInspected'
+    Assert-Case (@($staleRun.Outcomes | Where-Object { $_.Outcome.Evidence.Physical.Evaluation -ne 'NotEvaluated' -or $null -ne $_.Outcome.Evidence.Physical.Line -or $null -ne $_.Outcome.Evidence.Physical.Circle }).Count -eq 0) 'Stale calibration invented a physical measurement or changed the pixel inspection.'
+    $resetProfile = Join-Path $hostInput 'reset-calibration-host.json'
+    $reset = Invoke-Sample 'host-reset-calibration' @('host','reset-calibration',$boundProfile,$resetProfile) 0 'CalibrationResetOnly'
+    Assert-Case ($reset.Settings.Version -eq 1 -and $reset.Settings.PSObject.Properties.Name -notcontains 'Calibration' -and -not $reset.InspectionPerformed) 'Explicit calibration reset started inspection or retained an active calibration.'
+    $affineFile = Join-Path $hostInput 'unsupported-affine.json'
+    $affine = Get-Content -LiteralPath $calibrationFile -Raw | ConvertFrom-Json
+    $affine.TransformKind = 'Affine'; $affine | Add-Member -NotePropertyName ScaleX -NotePropertyValue 2; $affine | Add-Member -NotePropertyName ScaleY -NotePropertyValue 3
+    $affine | ConvertTo-Json | Set-Content -LiteralPath $affineFile -Encoding utf8
+    $null = Invoke-Sample 'host-reject-affine-calibration' @('host','bind-calibration',$hostProfile,$affineFile,(Join-Path $hostInput 'must-not-save-affine.json')) 3 'InvalidInputOrSettings'
+    $null = Invoke-Sample 'host-verify-physical-output' @('host','verify-output',(Join-Path $root 'host-physical-output')) 0 'Complete'
+    Record-Case 'DEV12-calibration-workflow' 'Explicit synthetic uniform similarity binding/save/load without execution; real pixel inspection with separately preserved physical evidence and independent scale/origin check; stale revision NotEvaluated, reset and nonuniform/affine rejection; complete bundle verification. Physical accuracy or approved calibration is not asserted.' @('host-bind-calibration.stdout.log','host-load-calibration.stdout.log','host-run-calibration.stdout.log','host-run-stale-calibration.stdout.log','host-reset-calibration.stdout.log','host-reject-affine-calibration.stdout.log','host-verify-physical-output.stdout.log')
 
     $invalidHost = Join-Path $hostInput 'invalid-host.json'
     [IO.File]::WriteAllText($invalidHost, '{"Version":')
@@ -498,6 +604,9 @@ try {
     $noEdgeProfile = Join-Path $noEdgeDirectory 'host.json'
     $noEdge | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $noEdgeProfile -Encoding utf8
     $quality = Invoke-Sample 'host-no-edge' @('host','run',$noEdgeProfile,(Join-Path $root 'host-no-edge-output')) 2 'HostInspectionFailed'
+    $replacedRawOutput = Copy-HostOutput 'host-output-other-shot-raw'
+    Copy-Item -LiteralPath (Join-Path $root ('host-no-edge-output/' + $quality.Outcomes[0].ShotId + '.raw')) -Destination (Join-Path $replacedRawOutput ($hostRun.Outcomes[0].ShotId + '.raw'))
+    $null = Invoke-Sample 'host-verify-other-shot-raw' @('host','verify-output',$replacedRawOutput) 3 'Corrupt'
     Assert-Case (@($quality.Outcomes | Where-Object { $_.Outcome.Execution -ne 'Completed' -or $_.Outcome.MeasurementEstablished -or $_.Outcome.Decision -ne 'NotEvaluated' -or $_.Outcome.ErrorCode -ne 'CaliperNoEdge' }).Count -eq 0) 'No-edge must keep original code and unevaluated geometry, never zero/Pass.'
     $saveFailure = Invoke-Sample 'host-save-failure' @('host','run',$hostProfile,(Join-Path $parentFile 'host-output')) 3 'InvalidInputOrSettings'
     Assert-Case ($saveFailure.Outcome.FailureStage -eq 'Save') 'Storage failure must remain distinguishable from acquisition/inspection.'

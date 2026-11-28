@@ -23,7 +23,7 @@ It includes 2D image-processing tools, 3D feature extraction and measurement alg
 
 ## Version
 
-Current source version: `v3.3.0-rc.4` (prerelease).
+Current source version: `v3.3.0-rc.5` (prerelease).
 
 This project is maintained using explicit version numbers. The source version is
 defined in [`Directory.Build.props`](../Directory.Build.props). CLR assembly identity
@@ -31,6 +31,14 @@ remains `3.0.0.0` for 3.x compatibility. A source update does not imply that a N
 package or binary release has been published.
 
 ### Recent version history
+
+#### `v3.3.0-rc.5` (2026-11-29)
+
+- Add `WarpageInspectionOptions.PeakToValleyTrimFraction` (default 0, valid range [0, 0.5)). Above 0, peak-to-valley excludes `floor(fraction × valid samples)` sorted plane-fit residuals from each end and also reports `PeakToValleyUntrimmed` and `PeakToValleyTrimFraction`; the plane fit, RMS and min/max residual metrics still use every valid sample.
+- Add `SurfacePoseRefinementOptions.MaximumTrimmedRmse` with `SurfacePoseRefinementResult.MaximumTrimmedRmse` and `MeetsTrimmedRmseLimit`. The limit requires trimming and null leaves quality unclassified. It is diagnostic evidence for the Host: pose selection, support and execution success are unchanged, and the residual check alone does not establish pose accuracy.
+- Add opt-in `RotatedCaliperTool.UseDiagnosticOverlays` (station status and fitted line/circle in input pixels) and the `Caliper.SamplingFitMilliseconds` metric without changing sampling, fitting or acceptance.
+- Recheck the Matching and EdgeBased pose grid at run time and accept angle/scale bounds given in reverse order when filtering candidates.
+- Extend the FirstInspection Host sample with output verification bundles, similarity calibration and frame replay, and add a WPF frame replay sample.
 
 #### `v3.3.0-rc.4` (2026-11-28)
 

@@ -827,6 +827,8 @@ F|OpenVisionLab.Vision3D|OpenVisionLab.Vision3D.Inspection.ThreeDInspectionMetri
 F|OpenVisionLab.Vision3D|OpenVisionLab.Vision3D.Inspection.ThreeDInspectionMetricNames+Warpage|MaximumResidual|System.String|static,const|value=MaximumResidual
 F|OpenVisionLab.Vision3D|OpenVisionLab.Vision3D.Inspection.ThreeDInspectionMetricNames+Warpage|MaximumRms|System.String|static,const|value=MaximumRms
 F|OpenVisionLab.Vision3D|OpenVisionLab.Vision3D.Inspection.ThreeDInspectionMetricNames+Warpage|MinimumResidual|System.String|static,const|value=MinimumResidual
+F|OpenVisionLab.Vision3D|OpenVisionLab.Vision3D.Inspection.ThreeDInspectionMetricNames+Warpage|PeakToValleyTrimFraction|System.String|static,const|value=PeakToValleyTrimFraction
+F|OpenVisionLab.Vision3D|OpenVisionLab.Vision3D.Inspection.ThreeDInspectionMetricNames+Warpage|PeakToValleyUntrimmed|System.String|static,const|value=PeakToValleyUntrimmed
 F|OpenVisionLab.Vision3D|OpenVisionLab.Vision3D.Inspection.ThreeDInspectionMetricNames+Warpage|PeakToValley|System.String|static,const|value=PeakToValley
 F|OpenVisionLab.Vision3D|OpenVisionLab.Vision3D.Inspection.ThreeDInspectionMetricNames+Warpage|PlaneIntercept|System.String|static,const|value=PlaneIntercept
 F|OpenVisionLab.Vision3D|OpenVisionLab.Vision3D.Inspection.ThreeDInspectionMetricNames+Warpage|PlaneSlopeX|System.String|static,const|value=PlaneSlopeX
@@ -2161,6 +2163,7 @@ P|OpenVisionLab.Vision2D|OpenVisionLab.Vision2D.Tool.LineGaugeTool|property|Open
 P|OpenVisionLab.Vision2D|OpenVisionLab.Vision2D.Tool.LineGaugeTool|resultList|System.Collections.Generic.List<OpenVisionLab.Vision2D.Result.LineGaugeResult>|index=|get,set|
 P|OpenVisionLab.Vision2D|OpenVisionLab.Vision2D.Tool.QrCodeTool|LatestReading|OpenVisionLab.Vision2D.Result.QrCodeReadingEvidence|index=|get|
 P|OpenVisionLab.Vision2D|OpenVisionLab.Vision2D.Tool.RotatedCaliperTool|LatestMeasurement|OpenVisionLab.Vision2D.Result.CaliperMeasurementEvidence|index=|get|
+P|OpenVisionLab.Vision2D|OpenVisionLab.Vision2D.Tool.RotatedCaliperTool|UseDiagnosticOverlays|System.Boolean|index=|get,set|
 P|OpenVisionLab.Vision2D|OpenVisionLab.Vision2D.Tool.RotatedCaliperTool|property|OpenVisionLab.Vision2D.Property.RotatedCaliperToolProperty|index=|get|
 P|OpenVisionLab.Vision2D|OpenVisionLab.Vision2D.Tool.VisionToolOverlay|Angle|System.Double|index=|get,set|
 P|OpenVisionLab.Vision2D|OpenVisionLab.Vision2D.Tool.VisionToolOverlay|Bounds|System.Drawing.RectangleF|index=|get,set|
@@ -3235,6 +3238,7 @@ P|OpenVisionLab.Vision3D|OpenVisionLab.Vision3D.FeatureExtraction.SurfacePosePro
 P|OpenVisionLab.Vision3D|OpenVisionLab.Vision3D.FeatureExtraction.SurfacePoseProposalOptions|MaximumModelAnchorCount|System.Int32|index=|get,set|
 P|OpenVisionLab.Vision3D|OpenVisionLab.Vision3D.FeatureExtraction.SurfacePoseProposalOptions|MaximumSceneAnchorCount|System.Int32|index=|get,set|
 P|OpenVisionLab.Vision3D|OpenVisionLab.Vision3D.FeatureExtraction.SurfacePoseRefinementOptions|MaximumIterations|System.Int32|index=|get,set|
+P|OpenVisionLab.Vision3D|OpenVisionLab.Vision3D.FeatureExtraction.SurfacePoseRefinementOptions|MaximumTrimmedRmse|System.Nullable<System.Double>|index=|get,set|
 P|OpenVisionLab.Vision3D|OpenVisionLab.Vision3D.FeatureExtraction.SurfacePoseRefinementOptions|MinimumRetainedCorrespondenceCount|System.Nullable<System.Int32>|index=|get,set|
 P|OpenVisionLab.Vision3D|OpenVisionLab.Vision3D.FeatureExtraction.SurfacePoseRefinementOptions|MinimumRmseImprovement|System.Double|index=|get,set|
 P|OpenVisionLab.Vision3D|OpenVisionLab.Vision3D.FeatureExtraction.SurfacePoseRefinementOptions|RetainedCorrespondenceFraction|System.Nullable<System.Double>|index=|get,set|
@@ -3249,6 +3253,8 @@ P|OpenVisionLab.Vision3D|OpenVisionLab.Vision3D.FeatureExtraction.SurfacePoseRef
 P|OpenVisionLab.Vision3D|OpenVisionLab.Vision3D.FeatureExtraction.SurfacePoseRefinementResult|LastFitCorrespondences|System.Collections.Generic.IReadOnlyList<OpenVisionLab.Vision3D.FeatureExtraction.SurfaceCoverageMatch>|index=|get|
 P|OpenVisionLab.Vision3D|OpenVisionLab.Vision3D.FeatureExtraction.SurfacePoseRefinementResult|LastRetainedCorrespondences|System.Collections.Generic.IReadOnlyList<OpenVisionLab.Vision3D.FeatureExtraction.SurfaceCoverageMatch>|index=|get|
 P|OpenVisionLab.Vision3D|OpenVisionLab.Vision3D.FeatureExtraction.SurfacePoseRefinementResult|MaximumIterations|System.Int32|index=|get|
+P|OpenVisionLab.Vision3D|OpenVisionLab.Vision3D.FeatureExtraction.SurfacePoseRefinementResult|MaximumTrimmedRmse|System.Nullable<System.Double>|index=|get|
+P|OpenVisionLab.Vision3D|OpenVisionLab.Vision3D.FeatureExtraction.SurfacePoseRefinementResult|MeetsTrimmedRmseLimit|System.Nullable<System.Boolean>|index=|get|
 P|OpenVisionLab.Vision3D|OpenVisionLab.Vision3D.FeatureExtraction.SurfacePoseRefinementResult|Message|System.String|index=|get|
 P|OpenVisionLab.Vision3D|OpenVisionLab.Vision3D.FeatureExtraction.SurfacePoseRefinementResult|MinimumMatchedSampleCount|System.Int32|index=|get|
 P|OpenVisionLab.Vision3D|OpenVisionLab.Vision3D.FeatureExtraction.SurfacePoseRefinementResult|MinimumRetainedCorrespondenceCount|System.Nullable<System.Int32>|index=|get|
@@ -3482,6 +3488,7 @@ P|OpenVisionLab.Vision3D|OpenVisionLab.Vision3D.Inspection.WarpageInspectionOpti
 P|OpenVisionLab.Vision3D|OpenVisionLab.Vision3D.Inspection.WarpageInspectionOptions|MaximumRms|System.Nullable<System.Double>|index=|get,set|
 P|OpenVisionLab.Vision3D|OpenVisionLab.Vision3D.Inspection.WarpageInspectionOptions|MinimumValidCoverageRatio|System.Double|index=|get,set|
 P|OpenVisionLab.Vision3D|OpenVisionLab.Vision3D.Inspection.WarpageInspectionOptions|MinimumValidSamples|System.Int32|index=|get,set|
+P|OpenVisionLab.Vision3D|OpenVisionLab.Vision3D.Inspection.WarpageInspectionOptions|PeakToValleyTrimFraction|System.Double|index=|get,set|
 P|OpenVisionLab.Vision3D|OpenVisionLab.Vision3D.Inspection.WarpageInspectionOptions|Roi|System.Nullable<OpenVisionLab.Vision3D.Geometry.HeightMapRoi>|index=|get,set|
 P|OpenVisionLab.Vision3D|OpenVisionLab.Vision3D.Inspection.WarpageInspectionTool|Name|System.String|index=|get|
 P|OpenVisionLab.Vision3D|OpenVisionLab.Vision3D.Inspection.WarpageInspectionTool|Options|OpenVisionLab.Vision3D.Inspection.WarpageInspectionOptions|index=|get|

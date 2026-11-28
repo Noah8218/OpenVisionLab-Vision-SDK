@@ -34,6 +34,7 @@ namespace OpenVisionLab.Inspection.Smoke
             yield return new SmokeCase("Caliper C08 deterministic equal outlier policy", TestEqualOutliers);
             yield return new SmokeCase("Caliper C11 factory settings and clone contract", TestFactory);
             yield return new SmokeCase("Caliper DEV05 serialized opt-in quality Pipeline executes all acceptance states", TestQualityPipeline);
+            yield return new SmokeCase("Caliper DEV10 source-pixel diagnostic overlays preserve geometry decisions and station IDs", TestDiagnosticOverlays);
             yield return new SmokeCase("Caliper C07 C10 independent fit degeneracy and translated coordinates", TestFitBoundaries);
             yield return new SmokeCase("Caliper C09 retained result survives absence cancellation and disposal", TestLifetime);
             yield return new SmokeCase("Caliper C09 active sampling cancellation and recovery", TestActiveCancellation);
@@ -321,6 +322,47 @@ namespace OpenVisionLab.Inspection.Smoke
             }
         }
 
+        private static void TestDiagnosticOverlays()
+        {
+            foreach (bool circle in new[] { false, true })
+            {
+                using Mat source = circle ? CircleStep(160, 160, 80, 80, 30) : LineStep(160, 160, 0, 1, 80);
+                using Mat blank = new Mat(160, 160, MatType.CV_8UC1, Scalar.All(0));
+                using RotatedCaliperTool tool = new RotatedCaliperTool();
+                RotatedCaliperToolProperty options = Options(80, 80, 0);
+                if (circle) { options.Shape = CaliperShape.Circle; options.Radius = 30; options.StationCount = 24; options.AngularPitchDegrees = 15; options.ScanLength = 12; options.ScanSampleCount = 25; options.TangentWidth = 0; options.TangentSampleCount = 1; }
+                tool.SetProperty(options);
+                using VisionToolResult normal = tool.Execute(source);
+                tool.UseDiagnosticOverlays = true;
+                using VisionToolResult diagnostics = tool.Execute(source);
+                Require(normal.Success && diagnostics.Success && normal.CaliperMeasurement.Acceptance == diagnostics.CaliperMeasurement.Acceptance, "Overlay visibility changed geometry/acceptance.");
+                foreach (string metric in normal.Metrics.Keys.Where(key => key != "Caliper.SamplingFitMilliseconds")) RequireApproximately(diagnostics.Metrics[metric], normal.Metrics[metric], 0, "Overlay changed a measurement metric: " + metric);
+                Require(diagnostics.Metrics["Caliper.SamplingFitMilliseconds"] >= 0 && double.IsFinite(diagnostics.Metrics["Caliper.SamplingFitMilliseconds"]), "Sampling/fit timing must remain observational.");
+                Require(normal.Overlays.Count == 1 && diagnostics.Overlays[0].Points.SequenceEqual(normal.Overlays[0].Points), "The default observed-point overlay must remain compatible.");
+                foreach (CaliperStationEvidence station in diagnostics.CaliperMeasurement.Stations)
+                {
+                    VisionToolOverlay overlay = diagnostics.Overlays.Single(o => o.Label.StartsWith("Caliper station " + station.StationId + ":", StringComparison.Ordinal));
+                    Point2d expected = station.EdgePoint ?? station.StationCenter;
+                    RequireApproximately(overlay.Center.X, expected.X, .00001, "Station overlay changed source-pixel X.");
+                    RequireApproximately(overlay.Center.Y, expected.Y, .00001, "Station overlay changed source-pixel Y.");
+                    string state = diagnostics.CaliperMeasurement.UsedPointIds.Contains(station.StationId) ? "used" : station.Status.ToString();
+                    Require(overlay.Label.Contains(": " + state + " /"), "Station diagnostic lost its evidence status.");
+                }
+                if (circle)
+                {
+                    CaliperCircleGeometry fitted = diagnostics.CaliperMeasurement.Circle;
+                    VisionToolOverlay[] contour = diagnostics.Overlays.Where(o => o.Label.StartsWith("Caliper fitted circle /", StringComparison.Ordinal)).ToArray();
+                    Require(contour.Length == 64, "Circle display must use existing Line primitives.");
+                    foreach (VisionToolOverlay segment in contour) RequireApproximately(Math.Sqrt(Math.Pow(segment.Start.X - fitted.CenterX, 2) + Math.Pow(segment.Start.Y - fitted.CenterY, 2)), fitted.Radius, .00002, "Circle segment left the fitted radius.");
+                    Require(diagnostics.Overlays.Any(o => o.Label.Contains("FlatPeak")), "Failed circle stations must be distinguishable.");
+                }
+                else Require(diagnostics.Overlays.Count(o => o.Kind == VisionToolOverlayKind.Line && o.Label.StartsWith("Caliper fitted line", StringComparison.Ordinal)) == 1, "Line geometry must have one finite display extent.");
+                using VisionToolResult missing = tool.Execute(blank);
+                Require(!missing.Success && !missing.Overlays.Any(o => o.Label.StartsWith("Caliper fitted", StringComparison.Ordinal)) && missing.Overlays.Any(o => o.Label.Contains("NoEdge")), "Failed stations cannot display stale fitted geometry.");
+                Require(diagnostics.Overlays[0].Points.SequenceEqual(normal.Overlays[0].Points), "Later execution mutated retained diagnostic points.");
+            }
+        }
+
         private static void TestOutlier()
         {
             using Mat source = new Mat(96, 96, MatType.CV_8UC1, Scalar.All(0));
@@ -337,11 +379,13 @@ namespace OpenVisionLab.Inspection.Smoke
             using (VisionToolResult all = tool.Execute(source))
                 Require(all.Success && all.CaliperMeasurement.ExcludedPointIds.Count == 0, "Default fit must not silently trim outliers.");
             options.OutlierRemovalEnabled = true; options.OutlierResidualCutoff = 1; options.MaximumOutlierIterations = 1;
+            tool.UseDiagnosticOverlays = true;
             tool.SetProperty(options);
             using (VisionToolResult trimmed = tool.Execute(source))
             {
                 Require(trimmed.Success && trimmed.CaliperMeasurement.ExcludedPointIds.Count == 1 && trimmed.CaliperMeasurement.ExcludedPointIds[0] == 4, "One declared central outlier must be removed.");
                 Require(trimmed.CaliperMeasurement.UsedPointIds.Count == 8, "One-iteration cap must remove exactly one point.");
+                Require(trimmed.Overlays.Single(o => o.Label.StartsWith("Caliper station 4:", StringComparison.Ordinal)).Label.Contains(": excluded /"), "Excluded point must refer to the original evidence ID.");
                 RequireApproximately(trimmed.CaliperMeasurement.Line.CenterY, 47.5, 1e-9, "Refit must follow the eight authored inlier edges.");
             }
         }

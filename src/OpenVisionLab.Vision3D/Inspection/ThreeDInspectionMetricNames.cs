@@ -38,6 +38,10 @@ namespace OpenVisionLab.Vision3D.Inspection
             public const string PlaneSlopeY = "PlaneSlopeY";
             public const string PlaneIntercept = "PlaneIntercept";
             public const string MaximumRms = "MaximumRms";
+            /// <summary>Full-range peak-to-valley; reported only when PeakToValleyTrimFraction is above 0.</summary>
+            public const string PeakToValleyUntrimmed = "PeakToValleyUntrimmed";
+            /// <summary>The trim fraction that produced PeakToValley; reported only when it is above 0.</summary>
+            public const string PeakToValleyTrimFraction = "PeakToValleyTrimFraction";
         }
 
         public static class DatumPlaneRawHeightDeviation

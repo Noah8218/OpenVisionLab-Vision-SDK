@@ -11,6 +11,16 @@ using OpenVisionLab.Vision3D.Inspection;
 
 namespace OpenVisionLab.FirstInspection
 {
+    internal sealed record HostCommandFailure(HostOutcome Outcome, HostOutcome CommandCause)
+    {
+        internal static void Capture(Exception error, IEnumerable<HostOutcome> terminals, HostOutcome commandCause)
+        {
+            error.Data[nameof(HostCommandFailure)] = new HostCommandFailure(HostOutcome.Summarize(terminals.Append(commandCause)), commandCause);
+        }
+
+        internal static HostCommandFailure Resolve(Exception error, HostOutcome fallback) => error.Data[nameof(HostCommandFailure)] as HostCommandFailure ?? new HostCommandFailure(fallback, fallback);
+    }
+
     // Host policy example, not a universal SDK Success-to-machine-OK conversion.
     internal sealed class HostOutcome
     {

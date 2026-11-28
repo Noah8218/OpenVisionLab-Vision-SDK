@@ -25,6 +25,7 @@ namespace OpenVisionLab.Inspection.Smoke
             yield return new SmokeCase("Edge hardening keeps success NoMatch recovery and retained snapshots on their own frames", TestFrameRecovery);
             yield return new SmokeCase("Edge hardening retains finite search caches across continuous refined display poses", TestContinuousDisplayCache);
             yield return new SmokeCase("Pose refinement reduces independent off-grid position angle and scale errors", TestOffGrid);
+            yield return new SmokeCase("Pose refinement R04 accepts reversed angle and scale ranges with the same off-grid accuracy", TestReversedRanges);
             yield return new SmokeCase("Pose refinement respects bounds and recovers after invalid settings absence and cancellation", TestRecovery);
             yield return new SmokeCase("Pose refinement preserves polarity hybrid ROI scores and owned images", TestPolarityAndRoi);
             yield return new SmokeCase("Pose refinement preserves spatial and pose ambiguity and multiple-object identity", TestAmbiguityAndMultiple);
@@ -172,6 +173,33 @@ namespace OpenVisionLab.Inspection.Smoke
                 using VisionToolResult repeated = fine.Execute(source);
                 Require(repeated.Success && fine.results.Single().Angle == last.Angle && fine.results.Single().Scale == last.Scale && fine.results.Single().Score == last.Score, "Repeated native refinement must preserve the selected pose and score.");
                 RequireApproximately(repeated.EdgeBasedMatchingDiagnostics.SelectedCandidate.Angle, fine.results.Single().Angle, 0, "Pose diagnostics must refer to the published selected candidate.");
+            }
+        }
+
+        private static void TestReversedRanges()
+        {
+            using Mat template = CreateTemplate();
+            foreach ((double angle, double scale) in new[] { (2.5D, 1.025D), (-2.5D, .975D) })
+            foreach (bool reverseAngle in new[] { false, true })
+            foreach (bool reverseScale in new[] { false, true })
+            {
+                using Mat source = CreateSource(template, angle, scale);
+                using EdgeBasedTemplateMatchingTool forward = CreateTool(template, true);
+                using VisionToolResult baseline = forward.Execute(source);
+                using EdgeBasedTemplateMatchingTool reversed = CreateTool(template, true);
+                // Positive-only and negative-only intervals also exercise the normalized range policy.
+                reversed.property.FIND_ANGLE_MIN = angle > 0 ? 0 : -5;
+                reversed.property.FIND_ANGLE_MAX = angle > 0 ? 5 : 0;
+                if (reverseAngle) (reversed.property.FIND_ANGLE_MIN, reversed.property.FIND_ANGLE_MAX) = (reversed.property.FIND_ANGLE_MAX, reversed.property.FIND_ANGLE_MIN);
+                if (reverseScale) (reversed.property.FIND_SCALE_MIN, reversed.property.FIND_SCALE_MAX) = (reversed.property.FIND_SCALE_MAX, reversed.property.FIND_SCALE_MIN);
+                using VisionToolResult result = reversed.Execute(source);
+                Require(baseline.Success && result.Success && baseline.Metrics["PoseRefinement.AcceptedCount"] >= 1 && result.Metrics["PoseRefinement.AcceptedCount"] >= 1, "Both normalized ranges must actually accept refinement.");
+                MatchingResult expected = forward.results.Single(), actual = reversed.results.Single();
+                Point2d center = ExpectedPoint(new Point2d(32, 32), angle, scale);
+                Require(Math.Abs(actual.Angle - angle) < .15D && Math.Abs(actual.Scale - scale) < .003D && Distance(new Point2d(actual.Center.X, actual.Center.Y), center) < .25D, "Reversed bounds must retain independent off-grid accuracy.");
+                RequireApproximately(actual.Angle, expected.Angle, .000001D, "Range order changed the refined angle.");
+                RequireApproximately(actual.Scale, expected.Scale, .000001D, "Range order changed the refined scale.");
+                RequireApproximately(actual.Score, expected.Score, .000001D, "Range order regressed the refined score.");
             }
         }
 

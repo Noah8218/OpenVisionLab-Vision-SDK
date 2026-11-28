@@ -27,6 +27,9 @@ $identityChecks = [Collections.Generic.List[object]]::new()
 $priorTemp = $env:TEMP; $priorTmp = $env:TMP
 $env:TEMP = "$root/temp"; $env:TMP = $env:TEMP
 $status = 'Incomplete'; $failure = $null
+$kit = "$root/moved kit 한글"
+$oldFeed = [IO.Path]::GetFullPath("$root/offline-kit/feed")
+$isolatedFeed = [IO.Path]::GetFullPath("$root/offline-kit/feed-isolated")
 
 function Invoke-Check([string] $Name, [string] $Executable, [string[]] $Arguments, [int] $ExpectedExit = 0) {
     $log = "$root/logs/$Name.log"
@@ -47,12 +50,23 @@ try {
     Invoke-Check 'prepare-net48-dependencies' $pwsh @('-NoProfile','-File',"$PSScriptRoot/Test-NetFrameworkPackageConsumer.ps1",'-PackageDirectory',$packages,'-ExpectedVersion',$ExpectedVersion,'-DependencySource',$DependencySource,'-OutputDirectory',"$root/prepare-net48")
     Invoke-Check 'prepare-first-inspection-dependencies' $pwsh @('-NoProfile','-File',"$PSScriptRoot/Test-FirstInspectionSample.ps1",'-PackageDirectory',$packages,'-ExpectedVersion',$ExpectedVersion,'-DependencySource',$DependencySource,'-OutputDirectory',"$root/prepare-cli",'-PackageSelectionOnly')
     & "$PSScriptRoot/New-SdkOfflineKit.ps1" -PackageDirectory $packages -ExpectedVersion $ExpectedVersion -ExpectedCommit $ExpectedCommit -DependencyCache @("$root/prepare-net48/nuget", "$root/prepare-cli/nuget") -OutputDirectory "$root/offline-kit"
-    $manifest = Get-Content -LiteralPath "$root/offline-kit/manifest.json" -Raw | ConvertFrom-Json
+    $originalKit = "$root/offline-kit"
+    $kit = "$root/moved kit 한글"
+    New-Item -ItemType Directory -Path $kit | Out-Null
+    foreach ($name in @('manifest.json','NuGet.Config','feed')) { Copy-Item -LiteralPath (Join-Path $originalKit $name) -Destination $kit -Recurse }
+    Invoke-Check 'relocated-kit' $pwsh @('-NoProfile','-File',"$PSScriptRoot/New-SdkOfflineKit.ps1",'-ExpectedVersion',$ExpectedVersion,'-ExpectedCommit',$ExpectedCommit,'-OutputDirectory',$kit,'-VerifyOnly')
+    if ((Get-FileHash -LiteralPath "$originalKit/manifest.json").Hash -cne (Get-FileHash -LiteralPath "$kit/manifest.json").Hash) { throw 'Relocation changed the immutable manifest.' }
+    $oldFeed = [IO.Path]::GetFullPath("$originalKit/feed")
+    $isolatedFeed = [IO.Path]::GetFullPath("$originalKit/feed-isolated")
+    foreach ($path in @($oldFeed,$isolatedFeed)) { if (-not $path.StartsWith($root + [IO.Path]::DirectorySeparatorChar, [StringComparison]::OrdinalIgnoreCase)) { throw 'Feed isolation must stay inside the owned evidence root.' } }
+    Move-Item -LiteralPath $oldFeed -Destination $isolatedFeed
+    if (Test-Path -LiteralPath $oldFeed) { throw 'The original feed must be unavailable during relocated consumption.' }
+    $manifest = Get-Content -LiteralPath "$kit/manifest.json" -Raw | ConvertFrom-Json
     $expectedBinaries = @{}
     foreach ($package in $manifest.Files | Where-Object { $_.Id -like 'OpenVisionLab.*' }) {
         foreach ($binary in $package.Binaries) { $expectedBinaries[$binary.File] = $binary.Sha256 }
     }
-    Invoke-Check 'net48-offline' $pwsh @('-NoProfile','-File',"$PSScriptRoot/Test-NetFrameworkPackageConsumer.ps1",'-PackageDirectory',"$root/offline-kit/feed",'-ExpectedVersion',$ExpectedVersion,'-OutputDirectory',"$root/net48")
+    Invoke-Check 'net48-offline' $pwsh @('-NoProfile','-File',"$PSScriptRoot/Test-NetFrameworkPackageConsumer.ps1",'-PackageDirectory',"$kit/feed",'-ExpectedVersion',$ExpectedVersion,'-OutputDirectory',"$root/net48",'-NuGetConfig',"$kit/NuGet.Config")
     $consumer = "$root/consumer-inputs/OpenVisionLab.PackageConsumer.Smoke"
     $framework = "$root/consumer-inputs/OpenVisionLab.PackageConsumer.NetFrameworkSmoke"
     New-Item -ItemType Directory -Path $consumer,$framework -Force | Out-Null
@@ -61,9 +75,9 @@ try {
     Copy-Item -LiteralPath "$repository/global.json" -Destination "$root/consumer-inputs"
     $project = "$consumer/OpenVisionLab.PackageConsumer.Smoke.csproj"
     if (Select-String -LiteralPath $project -Pattern 'ProjectReference|HintPath|src[/\\]OpenVisionLab') { throw 'Consumer contains an SDK source bypass.' }
-    Invoke-Check 'net8-offline-build' $dotnet @('build',$project,'-c','Release','--configfile',"$root/offline-kit/NuGet.Config",'--artifacts-path',"$root/net8-build",'-o',"$root/net8-bin","-p:PackageVersion=$ExpectedVersion","-p:RestorePackagesPath=$root/net8-empty-cache")
+    Invoke-Check 'net8-offline-build' $dotnet @('build',$project,'-c','Release','--configfile',"$kit/NuGet.Config",'--artifacts-path',"$root/net8-build",'-o',"$root/net8-bin","-p:PackageVersion=$ExpectedVersion","-p:RestorePackagesPath=$root/net8-empty-cache")
     Invoke-Check 'net8-offline-run' $dotnet @("$root/net8-bin/OpenVisionLab.PackageConsumer.Smoke.dll")
-    Invoke-Check 'first-inspection-offline' $pwsh @('-NoProfile','-File',"$PSScriptRoot/Test-FirstInspectionSample.ps1",'-PackageDirectory',"$root/offline-kit/feed",'-ExpectedVersion',$ExpectedVersion,'-OutputDirectory',"$root/first-inspection",'-QrFixtureDirectory',$QrFixtureDirectory)
+    Invoke-Check 'first-inspection-offline' $pwsh @('-NoProfile','-File',"$PSScriptRoot/Test-FirstInspectionSample.ps1",'-PackageDirectory',"$kit/feed",'-ExpectedVersion',$ExpectedVersion,'-OutputDirectory',"$root/first-inspection",'-QrFixtureDirectory',$QrFixtureDirectory,'-NuGetConfig',"$kit/NuGet.Config")
     foreach ($consumerName in @('net48','net8')) {
         $log = if ($consumerName -eq 'net48') { "$root/net48/reports/valid.stdout.log" } else { "$root/logs/net8-offline-run.log" }
         $lines = @(Get-Content -LiteralPath $log | Where-Object { $_ -match '^(ASSEMBLY|NATIVE)\|' })
@@ -75,24 +89,39 @@ try {
     foreach ($binary in $cli.NativeRuntimes) { Assert-Binary $binary.FileName $binary.Sha256 'FirstInspection' }
     if (@(Get-ChildItem -LiteralPath "$root/net8-bin" -Recurse -Filter OpenCvSharpExtern.dll -File).Count -ne 1) { throw 'Expected one net8 native runtime copy.' }
 
+    foreach ($assetPath in @("$root/net48/build/obj/OpenVisionLab.PackageConsumer.NetFrameworkSmoke/project.assets.json", "$root/net8-build/obj/OpenVisionLab.PackageConsumer.Smoke/project.assets.json", "$root/first-inspection/build/obj/OpenVisionLab.FirstInspection/project.assets.json")) {
+        $assets = Get-Content -LiteralPath $assetPath -Raw | ConvertFrom-Json
+        $actualSources = @($assets.project.restore.sources.PSObject.Properties.Name)
+        if ($actualSources.Count -ne 1 -or [IO.Path]::GetFullPath($actualSources[0]) -ine [IO.Path]::GetFullPath("$kit/feed")) { throw "Consumer did not use only the relocated kit source: $assetPath" }
+    }
+    $badConfig = "$root/wrong-source-kit"
+    New-Item -ItemType Directory -Path $badConfig | Out-Null
+    Copy-Item -LiteralPath "$kit/manifest.json" -Destination $badConfig
+    foreach ($case in @(@('stale-source-rejected',$oldFeed), @('external-source-rejected','https://api.nuget.org/v3/index.json'))) {
+        $escapedSource = [Security.SecurityElement]::Escape($case[1])
+        [IO.File]::WriteAllText("$badConfig/NuGet.Config", "<configuration><packageSources><clear/><add key=`"offline`" value=`"$escapedSource`"/></packageSources></configuration>")
+        Invoke-Check $case[0] $pwsh @('-NoProfile','-File',"$PSScriptRoot/New-SdkOfflineKit.ps1",'-ExpectedVersion',$ExpectedVersion,'-ExpectedCommit',$ExpectedCommit,'-OutputDirectory',$badConfig,'-VerifyOnly') -1
+    }
+    [IO.File]::WriteAllText("$badConfig/NuGet.Config", '<configuration><packageSources><clear/><add key="offline" value="feed"/><add key="external" value="https://api.nuget.org/v3/index.json"/></packageSources></configuration>')
+    Invoke-Check 'extra-source-rejected' $pwsh @('-NoProfile','-File',"$PSScriptRoot/New-SdkOfflineKit.ps1",'-ExpectedVersion',$ExpectedVersion,'-ExpectedCommit',$ExpectedCommit,'-OutputDirectory',$badConfig,'-VerifyOnly') -1
     # Negative feeds are owned copies. The frozen candidate and earlier complete results are never changed.
     foreach ($missingId in @('OpenVisionLab.Core','System.Memory')) {
         $negative = "$root/missing-$missingId"
         New-Item -ItemType Directory -Path "$negative/feed" -Force | Out-Null
-        foreach ($file in $manifest.Files | Where-Object { $_.Id -ne $missingId }) { Copy-Item -LiteralPath (Join-Path "$root/offline-kit/feed" $file.File) -Destination "$negative/feed" }
+        foreach ($file in $manifest.Files | Where-Object { $_.Id -ne $missingId }) { Copy-Item -LiteralPath (Join-Path "$kit/feed" $file.File) -Destination "$negative/feed" }
         $escaped = [Security.SecurityElement]::Escape("$negative/feed")
         [IO.File]::WriteAllText("$negative/NuGet.Config", "<configuration><packageSources><clear/><add key=`"only`" value=`"$escaped`"/></packageSources></configuration>")
         Invoke-Check "missing-$missingId" $dotnet @('restore',$project,'--configfile',"$negative/NuGet.Config",'--artifacts-path',"$negative/build","-p:PackageVersion=$ExpectedVersion","-p:RestorePackagesPath=$negative/empty-cache") -1
     }
-    Invoke-Check 'restore-after-missing' $dotnet @('restore',$project,'--configfile',"$root/offline-kit/NuGet.Config",'--artifacts-path',"$root/recovery-build","-p:PackageVersion=$ExpectedVersion","-p:RestorePackagesPath=$root/recovery-empty-cache")
+    Invoke-Check 'restore-after-missing' $dotnet @('restore',$project,'--configfile',"$kit/NuGet.Config",'--artifacts-path',"$root/recovery-build","-p:PackageVersion=$ExpectedVersion","-p:RestorePackagesPath=$root/recovery-empty-cache")
     Invoke-Check 'build-after-missing' $dotnet @('build',$project,'-c','Release','--no-restore','--artifacts-path',"$root/recovery-build",'-o',"$root/recovery-bin","-p:PackageVersion=$ExpectedVersion","-p:RestorePackagesPath=$root/recovery-empty-cache")
     Invoke-Check 'run-after-missing' $dotnet @("$root/recovery-bin/OpenVisionLab.PackageConsumer.Smoke.dll")
-    Invoke-Check 'wrong-version-rejected' $pwsh @('-NoProfile','-File',"$PSScriptRoot/New-SdkOfflineKit.ps1",'-ExpectedVersion','0.0.0-wrong','-ExpectedCommit',$ExpectedCommit,'-OutputDirectory',"$root/offline-kit",'-VerifyOnly') -1
+    Invoke-Check 'wrong-version-rejected' $pwsh @('-NoProfile','-File',"$PSScriptRoot/New-SdkOfflineKit.ps1",'-ExpectedVersion','0.0.0-wrong','-ExpectedCommit',$ExpectedCommit,'-OutputDirectory',"$kit",'-VerifyOnly') -1
     $tampered = "$root/tampered-kit"
     New-Item -ItemType Directory -Path $tampered | Out-Null
-    Copy-Item -LiteralPath "$root/offline-kit/manifest.json" -Destination $tampered
+    Copy-Item -LiteralPath "$kit/manifest.json", "$kit/NuGet.Config" -Destination $tampered
     New-Item -ItemType Directory -Path "$tampered/feed" | Out-Null
-    foreach ($file in $manifest.Files) { Copy-Item -LiteralPath (Join-Path "$root/offline-kit/feed" $file.File) -Destination "$tampered/feed" }
+    foreach ($file in $manifest.Files) { Copy-Item -LiteralPath (Join-Path "$kit/feed" $file.File) -Destination "$tampered/feed" }
     $target = Join-Path "$tampered/feed" ($manifest.Files | Where-Object Id -eq 'OpenVisionLab.Core').File
     $stream = [IO.File]::Open($target, 'Open', 'ReadWrite', 'None')
     try { $first = $stream.ReadByte(); $stream.Position = 0; $stream.WriteByte($first -bxor 1) } finally { $stream.Dispose() }
@@ -103,14 +132,14 @@ try {
     $detected = $false
     try { Assert-Binary $wrongNative (Get-FileHash -LiteralPath $wrongNative).Hash 'WrongNativeNegative' } catch { $detected = $true }
     if (-not $detected) { throw 'Incorrect native copy was accepted.' }
-    Invoke-Check 'final-frozen-kit' $pwsh @('-NoProfile','-File',"$PSScriptRoot/New-SdkOfflineKit.ps1",'-ExpectedVersion',$ExpectedVersion,'-ExpectedCommit',$ExpectedCommit,'-OutputDirectory',"$root/offline-kit",'-VerifyOnly')
+    Invoke-Check 'final-frozen-kit' $pwsh @('-NoProfile','-File',"$PSScriptRoot/New-SdkOfflineKit.ps1",'-ExpectedVersion',$ExpectedVersion,'-ExpectedCommit',$ExpectedCommit,'-OutputDirectory',"$kit",'-VerifyOnly')
     $status = 'Complete'
 }
 catch { $failure = $_.Exception.Message; throw }
 finally {
     [ordered]@{
         Status = $status; Failure = $failure; SourceCommit = $ExpectedCommit; ProvenanceSourceDirectory = $ProvenanceSourceDirectory; ConsumerSourceCommit = (& git -C $repository rev-parse HEAD).Trim(); PackageVersion = $ExpectedVersion; Commands = $commands.ToArray(); LoadedBinaryChecks = $identityChecks.ToArray()
-        KitManifest = "$root/offline-kit/manifest.json"; OS = [Runtime.InteropServices.RuntimeInformation]::OSDescription; Architecture = [Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString()
+        KitManifest = "$kit/manifest.json"; OriginalFeed = $oldFeed; IsolatedOriginalFeed = $isolatedFeed; OS = [Runtime.InteropServices.RuntimeInformation]::OSDescription; Architecture = [Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString()
         Offline = 'Local sources only; independent initially empty caches; no firewall/network setting was changed. Online dependency preparation is separate.'
         Scope = 'Exact package bytes: net48/x64/C#7.3, net8/win-x64, FirstInspection CLI; missing SDK/dependency, wrong version/package/native identity and recovery.'
         NotRun = @('Network-disconnected execution','Console.CancelKeyPress control-event delivery','GPU/native fixture execution','Real camera, UI and field metrology','Publication or deployment')

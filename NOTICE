@@ -8,9 +8,9 @@ The OpenVisionLab-authored portions are provided under the MIT License. When
 redistributing copies or substantial portions of those portions, preserve the
 copyright notice, license text, and this attribution notice.
 
-OpenVisionLab.Core also packages three vendored OpenCvSharp/OpenCV binaries.
-Their exact mixed-version provenance, preserved upstream license evidence, and two
-remaining redistribution approvals are recorded in
+OpenVisionLab.Core also packages vendored OpenCvSharp/OpenCV binaries.
+Their exact file identities, mixed-version provenance, preserved upstream license
+evidence, and remaining redistribution approvals are recorded in
 src/OpenVisionLab.Core/ThirdParty/NOTICE.md and provenance.json; the Core NuGet
 package carries the same files under third-party/. The repository MIT license
 does not replace third-party terms. This evidence is not legal advice or approval

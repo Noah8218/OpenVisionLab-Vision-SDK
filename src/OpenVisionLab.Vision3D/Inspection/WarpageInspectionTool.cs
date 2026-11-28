@@ -52,6 +52,9 @@ namespace OpenVisionLab.Vision3D.Inspection
                     || !ThreeDInspectionMath.IsFinite(Options.MinimumValidCoverageRatio)
                     || Options.MinimumValidCoverageRatio < 0.0
                     || Options.MinimumValidCoverageRatio > 1.0
+                    || !ThreeDInspectionMath.IsFinite(Options.PeakToValleyTrimFraction)
+                    || Options.PeakToValleyTrimFraction < 0.0
+                    || Options.PeakToValleyTrimFraction >= 0.5
                     || (Options.MaximumRms.HasValue
                         && (!ThreeDInspectionMath.IsFinite(Options.MaximumRms.Value) || Options.MaximumRms.Value < 0.0)))
                 {
@@ -181,6 +184,10 @@ namespace OpenVisionLab.Vision3D.Inspection
                 double maximumResidual = double.NegativeInfinity;
                 double rmsScale = 0.0;
                 double rmsSum = 0.0;
+                // The residuals are kept only when peak-to-valley is trimmed, so the default path allocates nothing extra.
+                bool trimPeakToValley = Options.PeakToValleyTrimFraction > 0.0;
+                double[] sortedResiduals = trimPeakToValley ? new double[validSampleCount] : null;
+                int residualCount = 0;
 
                 for (int row = roi.Row; row < roi.Row + roi.RowCount; row++)
                 {
@@ -204,14 +211,28 @@ namespace OpenVisionLab.Vision3D.Inspection
                         minimumResidual = Math.Min(minimumResidual, residual);
                         maximumResidual = Math.Max(maximumResidual, residual);
                         AccumulateScaledSquare(Math.Abs(residual), ref rmsScale, ref rmsSum);
+                        if (sortedResiduals != null)
+                        {
+                            sortedResiduals[residualCount++] = residual;
+                        }
                     }
                 }
 
-                double peakToValley = maximumResidual - minimumResidual;
+                double untrimmedPeakToValley = maximumResidual - minimumResidual;
+                double peakToValley = untrimmedPeakToValley;
+                if (sortedResiduals != null)
+                {
+                    // Sort deterministically, then drop floor(fraction * count) samples from each end.
+                    // The fraction is below 0.5, so the two kept bounds never cross.
+                    Array.Sort(sortedResiduals, 0, residualCount);
+                    int trimmedPerEnd = (int)Math.Floor(Options.PeakToValleyTrimFraction * residualCount);
+                    peakToValley = sortedResiduals[residualCount - 1 - trimmedPerEnd] - sortedResiduals[trimmedPerEnd];
+                }
+
                 double rms = rmsScale == 0.0
                     ? 0.0
                     : rmsScale * Math.Sqrt(rmsSum / validSampleCount);
-                if (!ThreeDInspectionMath.IsFinite(peakToValley) || !ThreeDInspectionMath.IsFinite(rms))
+                if (!ThreeDInspectionMath.IsFinite(peakToValley) || !ThreeDInspectionMath.IsFinite(untrimmedPeakToValley) || !ThreeDInspectionMath.IsFinite(rms))
                 {
                     return Complete(Failure(ThreeDInspectionErrorCode.DegenerateGeometry, "The warpage metrics cannot be represented as finite values.", stopwatch, source, roi));
                 }
@@ -231,6 +252,14 @@ namespace OpenVisionLab.Vision3D.Inspection
                 if (Options.MaximumRms.HasValue)
                 {
                     result.Metrics[ThreeDInspectionMetricNames.Warpage.MaximumRms] = Options.MaximumRms.Value;
+                }
+
+                if (trimPeakToValley)
+                {
+                    result.Metrics[ThreeDInspectionMetricNames.Warpage.PeakToValleyUntrimmed] = untrimmedPeakToValley;
+                    result.Metrics[ThreeDInspectionMetricNames.Warpage.PeakToValleyTrimFraction] = Options.PeakToValleyTrimFraction;
+                    result.MetricUnits[ThreeDInspectionMetricNames.Warpage.PeakToValleyUntrimmed] = source.HeightUnit;
+                    result.MetricUnits[ThreeDInspectionMetricNames.Warpage.PeakToValleyTrimFraction] = "ratio";
                 }
 
                 result.MetricUnits[ThreeDInspectionMetricNames.Warpage.PeakToValley] = source.HeightUnit;

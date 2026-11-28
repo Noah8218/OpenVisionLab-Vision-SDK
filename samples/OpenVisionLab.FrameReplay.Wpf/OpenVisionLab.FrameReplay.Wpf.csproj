@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <_SelectedSdkPackageVersion>$(PackageVersion)</_SelectedSdkPackageVersion>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <IsPackable>false</IsPackable>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="OpenVisionLab.Vision2D.Blob" Version="[$(_SelectedSdkPackageVersion)]" />
+    <PackageReference Include="OpenVisionLab.Inspection" Version="[$(_SelectedSdkPackageVersion)]" />
+    <Compile Include="../OpenVisionLab.FirstInspection/FrameSession.cs" Link="Host/FrameSession.cs" />
+    <Compile Include="../OpenVisionLab.FirstInspection/HostOutcome.cs" Link="Host/HostOutcome.cs" />
+    <Compile Include="../OpenVisionLab.FirstInspection/HostOutputBundle.cs" Link="Host/HostOutputBundle.cs" />
+    <Compile Include="../OpenVisionLab.FirstInspection/SimilarityCalibration.cs" Link="Host/SimilarityCalibration.cs" />
+    <Compile Include="../OpenVisionLab.FirstInspection/ReplayProfile.cs" Link="Host/ReplayProfile.cs" />
+    <Compile Include="../OpenVisionLab.FirstInspection/CaliperFrameInspector.cs" Link="Host/CaliperFrameInspector.cs" />
+    <Compile Include="../OpenVisionLab.FirstInspection/FrameReplayRunner.cs" Link="Host/FrameReplayRunner.cs" />
+  </ItemGroup>
+  <Target Name="RequireSelectedPackageVersion" BeforeTargets="CollectPackageReferences" Condition="'$(_SelectedSdkPackageVersion)' == ''">
+    <Error Text="Select an exact SDK package version with -p:PackageVersion=... and its NuGet.Config." />
+  </Target>
+</Project>

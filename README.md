@@ -2,7 +2,7 @@
 
 Use 2D inspection tools and height-map / full-XYZ 3D algorithms in your own C# application.
 
-[![Source v3.3.0-rc.4](https://img.shields.io/badge/source-v3.3.0--rc.4-blue)](Directory.Build.props) [![Libraries .NET Standard 2.0](https://img.shields.io/badge/libraries-.NET_Standard_2.0-512BD4)](src/OpenVisionLab.Vision3D/OpenVisionLab.Vision3D.csproj) [![Native runtime Windows x64](https://img.shields.io/badge/native_runtime-Windows_x64-0078D6)](src/OpenVisionLab.Core/OpenVisionLab.Core.csproj)
+[![Source v3.3.0-rc.5](https://img.shields.io/badge/source-v3.3.0--rc.5-blue)](Directory.Build.props) [![Libraries .NET Standard 2.0](https://img.shields.io/badge/libraries-.NET_Standard_2.0-512BD4)](src/OpenVisionLab.Vision3D/OpenVisionLab.Vision3D.csproj) [![Native runtime Windows x64](https://img.shields.io/badge/native_runtime-Windows_x64-0078D6)](src/OpenVisionLab.Core/OpenVisionLab.Core.csproj)
 
 **English** · [한국어](README.ko.md)
 
@@ -46,7 +46,7 @@ The caller owns `source`; the result owns its output image. Dispose both and the
    [3D quick start](docs/sdk-reference.md#3d-quick-start). Check errors, metrics,
    units and ownership before connecting the result to your application's judgment.
 
-This checkout's source version is **`3.3.0-rc.4`**, a prerelease defined in
+This checkout's source version is **`3.3.0-rc.5`**, a prerelease defined in
 [Directory.Build.props](Directory.Build.props); CLR assembly identity remains
 `3.0.0.0`. A source version does not establish a published NuGet package or binary
 release. Read the [version history](docs/sdk-reference.md#version) and
@@ -57,7 +57,7 @@ before updating an existing application.
 
 The [3.3.0-rc.2 GitHub prerelease](https://github.com/Noah8218/OpenVisionLab-Vision-SDK/releases/tag/v3.3.0-rc.2)
 contains six SDK `.nupkg` files and a SHA-256 list. Those files remain rc.2; the
-rc.3 and rc.4 source updates do not replace them or announce a new package publication.
+rc.3 through rc.5 source updates do not replace them or announce a new package publication.
 Download all six into one local directory, verify their SHA-256 values, and set
 `PackageVersion=3.3.0-rc.2` when consuming that release. GitHub assets and NuGet.org
 publication are separate channels.
@@ -87,6 +87,7 @@ This project is maintained using explicit version numbers.
 
 | Version | Date | Changes |
 | --- | --- | --- |
+| `3.3.0-rc.5` | 2026-11-29 | Add an optional trimmed peak-to-valley to Warpage and an optional trimmed-RMSE quality limit to surface pose refinement. Add opt-in RotatedCaliperTool diagnostic overlays and a sampling time metric. Matching and EdgeBased matching recheck the pose grid at run time and accept reversed angle/scale bounds. The FirstInspection Host sample adds output verification, similarity calibration and replay, plus a WPF replay sample. |
 | `3.3.0-rc.4` | 2026-11-28 | Report the SiftTool feature-match angle from the template top edge with the MatchingTool sign convention: an unrotated match now reports 0° instead of 90°, and a rotation θ reports θ instead of 90° − θ. |
 | `3.3.0-rc.3` | 2026-11-16 | Bound Matching pose grids; harden frame Host shutdown, acquisition deadlines and terminal results; connect Caliper quality to opt-in Pipeline acceptance and verify fixed package consumers. |
 | `3.3.0-rc.2` | 2026-11-16 | Harden failure/cancellation and frame/raw-height ownership; add line/circle calipers and a device-free frame Host example. |

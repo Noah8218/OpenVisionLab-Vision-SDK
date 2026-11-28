@@ -20,6 +20,14 @@
   <ItemGroup>
     <Compile Include="..\..\samples\OpenVisionLab.FirstInspection\HostOutcome.cs" Link="Support\HostOutcome.cs" />
     <Compile Include="..\..\samples\OpenVisionLab.FirstInspection\FrameSession.cs" Link="Support\FrameSession.cs" />
+    <Compile Include="..\..\samples\OpenVisionLab.FirstInspection\HostOutputBundle.cs" Link="Support\HostOutputBundle.cs" />
+    <Compile Include="..\..\samples\OpenVisionLab.FirstInspection\SimilarityCalibration.cs" Link="Support\SimilarityCalibration.cs" />
+    <Compile Include="..\..\samples\OpenVisionLab.FirstInspection\ReplayProfile.cs" Link="Support\ReplayProfile.cs" />
+    <Compile Include="..\..\samples\OpenVisionLab.FirstInspection\CaliperFrameInspector.cs" Link="Support\CaliperFrameInspector.cs" />
+    <Compile Include="..\..\samples\OpenVisionLab.FirstInspection\FrameReplayRunner.cs" Link="Support\FrameReplayRunner.cs" />
+    <Compile Include="..\..\samples\OpenVisionLab.FrameReplay.Wpf\Services\ReplaySetupStore.cs" Link="Support\ReplaySetupStore.cs" />
+    <Compile Include="..\..\samples\OpenVisionLab.FrameReplay.Wpf\Commands\AsyncCommand.cs" Link="Support\AsyncCommand.cs" />
+    <Compile Include="..\..\samples\OpenVisionLab.FrameReplay.Wpf\ViewModels\ReplayViewModel.cs" Link="Support\ReplayViewModel.cs" />
     <None Include="..\..\samples\OpenVisionLab.FirstInspection\caliper-quality.pipeline.xml" Link="caliper-quality.pipeline.xml" CopyToOutputDirectory="PreserveNewest" />
     <ProjectReference Include="..\..\src\OpenVisionLab.Inspection\OpenVisionLab.Inspection.csproj" />
     <ProjectReference Include="..\..\src\OpenVisionLab.Vision2D.Blob\OpenVisionLab.Vision2D.Blob.csproj" />

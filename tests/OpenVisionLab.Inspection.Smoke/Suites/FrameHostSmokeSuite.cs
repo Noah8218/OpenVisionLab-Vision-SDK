@@ -29,6 +29,38 @@ namespace OpenVisionLab.Inspection.Smoke
             yield return new SmokeCase("FrameHost DEV03 continuous missing frames stop cancel and deadline identity", TestTimeoutRaces);
             yield return new SmokeCase("FrameHost DEV03 host wait expires acquisition while inspection worker is busy", TestBusyWorkerDeadline);
             yield return new SmokeCase("FrameHost DEV04 unrelated OCE faults and actual cancellation cannot publish Pass", TestCancellationClassification);
+            yield return new SmokeCase("FrameHost R02 command failure bridge preserves preceding fault timeout and cancellation evidence", TestCommandFailurePriority);
+            yield return new SmokeCase("FrameHost DEV13 disconnect protects its final connection transition from concurrent restart", TestDisconnectRestartBarrier);
+        }
+
+        private static void TestDisconnectRestartBarrier()
+        {
+            using ManualResetEventSlim firstEntered = new ManualResetEventSlim(), secondEntered = new ManualResetEventSlim(), releaseFirst = new ManualResetEventSlim(), releaseSecond = new ManualResetEventSlim();
+            using FrameSession session = new FrameSession("cam", 3, 100, Passed);
+            session.UpdateSettings(Settings()); session.Connect(); long generation = session.Start(FrameRunMode.Continuous);
+            int calls = 0;
+            session.DisconnectCheckpoint = () =>
+            {
+                if (Interlocked.Increment(ref calls) == 1) { firstEntered.Set(); releaseFirst.Wait(); }
+                else { secondEntered.Set(); releaseSecond.Wait(); }
+            };
+            Task<FrameStopResult> first = Task.Run(() => session.Disconnect(TimeSpan.FromSeconds(5))), second = null;
+            try
+            {
+                Require(firstEntered.Wait(5000), "Disconnect did not enter its post-Stop transition barrier.");
+                second = Task.Run(() => session.Disconnect(TimeSpan.FromSeconds(5)));
+                Require(secondEntered.Wait(5000), "Concurrent Disconnect did not reach the same bounded transition.");
+                RequireThrows<InvalidOperationException>(() => session.Start(FrameRunMode.Continuous));
+                RequireThrows<InvalidOperationException>(() => session.Connect());
+                RequireThrows<InvalidOperationException>(() => session.Dispose());
+                releaseFirst.Set(); Require(first.GetAwaiter().GetResult().Complete, "First disconnect must finish.");
+                RequireThrows<InvalidOperationException>(() => session.Connect());
+                releaseSecond.Set(); Require(second.GetAwaiter().GetResult().Complete, "Second disconnect must finish.");
+                session.DisconnectCheckpoint = null;
+                session.Connect(); Require(session.Start(FrameRunMode.Continuous) != generation, "Reconnect must create a fresh generation after all disconnect operations finish.");
+                Require(session.Stop(TimeSpan.FromSeconds(5)).Complete, "Recovered generation must stop.");
+            }
+            finally { releaseFirst.Set(); releaseSecond.Set(); first.GetAwaiter().GetResult(); second?.GetAwaiter().GetResult(); session.DisconnectCheckpoint = null; }
         }
 
         private static FrameInspection Passed(FrameSnapshot frame, CancellationToken token) => new FrameInspection("Completed", true, "Pass");
@@ -96,6 +128,49 @@ namespace OpenVisionLab.Inspection.Smoke
             FrameStopResult next = session.Stop(TimeSpan.FromSeconds(5));
             Require(next.Complete && next.Error == null, "Old shutdown failure must not contaminate a new generation without that callback.");
             session.Dispose();
+        }
+
+        private static void TestCommandFailurePriority()
+        {
+            foreach (string first in new[] { "Faulted", "AcquisitionTimeout", "None" })
+            {
+                using CancellationTokenSource cancel = new CancellationTokenSource();
+                using ManualResetEventSlim entered = new ManualResetEventSlim();
+                using FrameSession session = new FrameSession("cam", 4, 100, (frame, token) =>
+                {
+                    if (frame.Context.TriggerId == "fault") throw new InvalidOperationException("authored preceding fault");
+                    entered.Set();
+                    token.WaitHandle.WaitOne();
+                    token.ThrowIfCancellationRequested();
+                    return Passed(frame, token);
+                }, "command-r02");
+                session.UpdateSettings(first == "AcquisitionTimeout" ? TimedSettings(30) : Settings());
+                session.Connect(); session.Start(FrameRunMode.Continuous, cancel.Token);
+                List<FrameTerminal> terminals = new List<FrameTerminal>();
+                if (first != "None")
+                {
+                    Require(session.TryTrigger("fault", out FrameTicket prior, out _), "First shot must be accepted.");
+                    if (first == "Faulted") Require(session.Receive(prior, new byte[8], "fault", 0, 0, "clock"), "Faulting frame must enter the worker.");
+                    Require(session.WaitForOutcomes(TimeSpan.FromSeconds(5)), "The preceding terminal must exist before cancellation.");
+                    terminals.AddRange(session.DrainOutcomes());
+                    Require(terminals.Single().Inspection.Execution == first, "The authored first result differs.");
+                }
+                Require(session.TryTrigger("blocked", out FrameTicket pending, out _) && session.Receive(pending, new byte[8], "pending", 1, 1, "clock"), "Second frame must be accepted.");
+                Require(entered.Wait(5000), "Barrier must confirm inspection before cancel.");
+                cancel.Cancel();
+                Require(session.Stop(TimeSpan.FromSeconds(5)).Complete, "Canceled worker must drain.");
+                terminals.AddRange(session.DrainOutcomes());
+                Require(terminals.Count == session.AcceptedCount && terminals.Select(t => t.ShotId).Distinct().Count() == terminals.Count, "Each accepted shot must have one terminal.");
+                OperationCanceledException error = new OperationCanceledException("authored command cancellation", cancel.Token);
+                // This is the same typed bridge called by HostCommand finally and Program's catch.
+                HostCommandFailure.Capture(error, terminals.Select(t => t.Inspection.Outcome), HostOutcome.Canceled());
+                HostCommandFailure result = HostCommandFailure.Resolve(error, HostOutcome.Canceled());
+                Require(HostOutcome.ExitCode(result.Outcome) == (first == "None" ? 130 : 3), "Command catch must retain the existing fault priority.");
+                Require(result.CommandCause.Execution == "Canceled" && terminals.Last().Inspection.Execution == "Canceled", "Command and shot cancellation must both remain visible.");
+                if (first != "None") Require(result.Outcome.ErrorCode == terminals[0].Inspection.Outcome.ErrorCode && result.Outcome.ErrorMessage == terminals[0].Inspection.Outcome.ErrorMessage && result.Outcome.FailureStage != null, "Original failure fields must survive the bridge.");
+                Require(terminals.All(t => t.CommandId == "command-r02"), "Every terminal must preserve command identity.");
+            }
+            Require(HostOutcome.ExitCode(HostOutcome.Completed(true, false)) == 2 && HostOutcome.ExitCode(HostOutcome.Completed(true, true)) == 0, "Completed decision exit semantics must remain unchanged.");
         }
 
         private static FrameSettings TimedSettings(int milliseconds = 50) => new FrameSettings("timeout", 3, 2, 4, FramePixelFormat.Gray8, 1, 0, acquisitionTimeoutMilliseconds: milliseconds);

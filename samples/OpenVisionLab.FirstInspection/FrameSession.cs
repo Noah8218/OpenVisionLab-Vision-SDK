@@ -16,7 +16,7 @@ namespace OpenVisionLab.FirstInspection
 
     internal sealed class FrameSettings
     {
-        internal FrameSettings(string revision, int width, int height, int stride, FramePixelFormat format, double scale, double offset, ushort? missingValue = null, byte missingGray = 0, string modelRevision = "unassigned", int acquisitionTimeoutMilliseconds = 0)
+        internal FrameSettings(string revision, int width, int height, int stride, FramePixelFormat format, double scale, double offset, ushort? missingValue = null, byte missingGray = 0, string modelRevision = "unassigned", int acquisitionTimeoutMilliseconds = 0, string? calibrationId = null, string? calibrationRevision = null)
         {
             if (string.IsNullOrWhiteSpace(revision) || string.IsNullOrWhiteSpace(modelRevision) || width < 1 || height < 1 || !Enum.IsDefined(typeof(FramePixelFormat), format) || !Finite(scale) || scale <= 0 || !Finite(offset)) throw new ArgumentException("Invalid frame settings.");
             int bits = format == FramePixelFormat.Gray8 ? 8 : format == FramePixelFormat.Gray16LittleEndian ? 16 : format == FramePixelFormat.TestPacked10RowLittleEndian ? 10 : 12;
@@ -26,10 +26,13 @@ namespace OpenVisionLab.FirstInspection
             ArgumentOutOfRangeException.ThrowIfNegative(acquisitionTimeoutMilliseconds);
             AcquisitionTimeoutMilliseconds = acquisitionTimeoutMilliseconds;
             Revision = revision; Width = width; Height = height; Stride = stride; Format = format; Scale = scale; Offset = offset; MissingValue = missingValue; MissingGray = missingGray; ModelRevision = modelRevision;
+            CalibrationId = calibrationId; CalibrationRevision = calibrationRevision;
         }
         public int AcquisitionTimeoutMilliseconds { get; }
         public string Revision { get; }
         public string ModelRevision { get; }
+        public string? CalibrationId { get; }
+        public string? CalibrationRevision { get; }
         public int RawDepthBits => Format == FramePixelFormat.Gray8 ? 8 : Format == FramePixelFormat.Gray16LittleEndian ? 16 : Format == FramePixelFormat.TestPacked10RowLittleEndian ? 10 : 12;
         public int Width { get; }
         public int Height { get; }
@@ -60,8 +63,8 @@ namespace OpenVisionLab.FirstInspection
 
     internal sealed class FrameContext
     {
-        internal FrameContext(FrameTicket ticket, string frameId, long sequence, long deviceTimestamp, string clockDomain)
-        { Ticket = ticket; FrameId = frameId; Sequence = sequence; DeviceTimestamp = deviceTimestamp; ClockDomain = clockDomain; HostReceivedAt = DateTimeOffset.UtcNow; }
+        internal FrameContext(FrameTicket ticket, string frameId, long sequence, long deviceTimestamp, string clockDomain, long callbackReceivedTimestamp = 0)
+        { Ticket = ticket; FrameId = frameId; Sequence = sequence; DeviceTimestamp = deviceTimestamp; ClockDomain = clockDomain; HostReceivedAt = DateTimeOffset.UtcNow; CallbackReceivedTimestamp = callbackReceivedTimestamp == 0 ? Stopwatch.GetTimestamp() : callbackReceivedTimestamp; }
         public FrameTicket Ticket { get; }
         public string CommandId => Ticket.CommandId;
         public string CameraId => Ticket.CameraId;
@@ -74,8 +77,11 @@ namespace OpenVisionLab.FirstInspection
         public long DeviceTimestamp { get; }
         public string ClockDomain { get; }
         public DateTimeOffset HostReceivedAt { get; }
+        public long CallbackReceivedTimestamp { get; }
         public string SettingsRevision => Ticket.Settings.Revision;
         public string ModelRevision => Ticket.Settings.ModelRevision;
+        public string? CalibrationId => Ticket.Settings.CalibrationId;
+        public string? CalibrationRevision => Ticket.Settings.CalibrationRevision;
         public int RawDepthBits => Ticket.Settings.RawDepthBits;
         public FramePixelFormat PixelFormat => Ticket.Settings.Format;
         public int Width => Ticket.Settings.Width;
@@ -86,8 +92,9 @@ namespace OpenVisionLab.FirstInspection
     internal sealed class FrameSnapshot
     {
         private readonly byte[] raw;
-        internal FrameSnapshot(FrameContext context, byte[] ownedRaw) { Context = context; raw = ownedRaw; }
+        internal FrameSnapshot(FrameContext context, byte[] ownedRaw) { Context = context; raw = ownedRaw; SnapshotReadyTimestamp = Stopwatch.GetTimestamp(); }
         public FrameContext Context { get; }
+        public long SnapshotReadyTimestamp { get; }
         public FrameSettings Settings => Context.Ticket.Settings;
         internal byte[] CopyRaw() => (byte[])raw.Clone();
         internal byte[] CreateGray8()
@@ -197,6 +204,8 @@ namespace OpenVisionLab.FirstInspection
         private long generation;
         private FrameRunMode mode;
         private bool connected, running, stopping, disposed;
+        private int disconnectOperations;
+        internal Action? DisconnectCheckpoint;
         private Task? producerStop;
         private Task? cancellationCallbacks;
         private CancellationTokenRegistration externalCancellation;
@@ -232,7 +241,7 @@ namespace OpenVisionLab.FirstInspection
             lock (gate)
             {
                 ThrowIfDisposed();
-                if (stopping) throw new InvalidOperationException("Stop must complete before reconnect.");
+                if (stopping || disconnectOperations != 0) throw new InvalidOperationException("Stop and Disconnect must complete before reconnect.");
                 if (connected) return;
                 connected = true; sessionId = Guid.NewGuid().ToString("N");
             }
@@ -246,6 +255,7 @@ namespace OpenVisionLab.FirstInspection
             {
                 ThrowIfDisposed();
                 if (!Enum.IsDefined(typeof(FrameRunMode), value)) throw new ArgumentException("Invalid run mode.");
+                if (disconnectOperations != 0) throw new InvalidOperationException("Disconnect must complete before a new Start.");
                 if (running && !cancelRequested) return generation;
                 if (!connected || running || stopping || settings == null) throw new InvalidOperationException("Connect and configure before explicit Start; complete prior Stop first.");
                 externalToken.ThrowIfCancellationRequested();
@@ -306,6 +316,7 @@ namespace OpenVisionLab.FirstInspection
         // can copy a borrowed pointer here; its callback cannot return until this operation completes.
         internal bool Receive(FrameTicket ticket, Func<byte[]> copyBorrowed, string frameId, long sequence, long deviceTimestamp, string clockDomain)
         {
+            long callbackReceivedTimestamp = Stopwatch.GetTimestamp();
             Entry? entry;
             lock (gate)
             {
@@ -318,7 +329,7 @@ namespace OpenVisionLab.FirstInspection
             try
             {
                 if (copyBorrowed == null || string.IsNullOrWhiteSpace(frameId) || string.IsNullOrWhiteSpace(clockDomain) || sequence < 0) throw new ArgumentException("Invalid callback context.");
-                FrameContext context = new FrameContext(ticket, frameId, sequence, deviceTimestamp, clockDomain);
+                FrameContext context = new FrameContext(ticket, frameId, sequence, deviceTimestamp, clockDomain, callbackReceivedTimestamp);
                 byte[] owned = copyBorrowed();
                 if (owned == null || owned.Length != ticket.Settings.RawBytes) throw new ArgumentException("Callback byte count differs from the captured dimensions/stride.");
                 snapshot = new FrameSnapshot(context, owned);
@@ -470,9 +481,18 @@ namespace OpenVisionLab.FirstInspection
 
         internal FrameStopResult Disconnect(TimeSpan timeout, Action? stopProducer = null)
         {
-            FrameStopResult result = Stop(timeout, stopProducer);
-            if (result.Complete && result.Error == null) lock (gate) { ThrowIfDisposed(); connected = false; }
-            return result;
+            lock (gate) { ThrowIfDisposed(); disconnectOperations++; }
+            try
+            {
+                FrameStopResult result = Stop(timeout, stopProducer);
+                if (result.Complete && result.Error == null)
+                {
+                    DisconnectCheckpoint?.Invoke();
+                    lock (gate) { ThrowIfDisposed(); connected = false; }
+                }
+                return result;
+            }
+            finally { lock (gate) { disconnectOperations--; Monitor.PulseAll(gate); } }
         }
         public void Dispose()
         {
@@ -481,9 +501,10 @@ namespace OpenVisionLab.FirstInspection
             lock (gate)
             {
                 if (disposed) return;
-                if (running || stopping || callbacks != 0 || !worker.IsCompleted || (producerStop != null && !producerStop.IsCompleted) || (cancellationCallbacks != null && !cancellationCallbacks.IsCompleted))
+                if (running || stopping || disconnectOperations != 0 || callbacks != 0 || !worker.IsCompleted || (producerStop != null && !producerStop.IsCompleted) || (cancellationCallbacks != null && !cancellationCallbacks.IsCompleted))
                     throw new InvalidOperationException("Stop must complete before Dispose; in-use callback/worker/Tool/Compute/Camera owners are retained.");
                 disposed = true; connected = false; latestDisplay = null; teaching = null;
+                DisconnectCheckpoint = null;
                 entries.Clear(); queue.Clear(); source = cancellation; registration = externalCancellation;
                 Monitor.PulseAll(gate);
             }

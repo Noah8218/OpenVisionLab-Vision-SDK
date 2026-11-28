@@ -46,6 +46,10 @@ namespace OpenVisionLab.Inspection.Smoke
             yield return new SmokeCase("Warpage rejects insufficient valid samples", TestWarpageInsufficientSamples);
             yield return new SmokeCase("Warpage rejects collinear geometry", TestWarpageDegenerateGeometry);
             yield return new SmokeCase("Warpage rejects an invalid limit", TestWarpageInvalidParameter);
+            yield return new SmokeCase("Warpage keeps the full range by default and reports one spike", TestWarpageSpikeFullRangeByDefault);
+            yield return new SmokeCase("Warpage trimmed peak-to-valley ignores a single spike", TestWarpageTrimmedPeakToValleyIgnoresSpike);
+            yield return new SmokeCase("Warpage trim below one sample equals the full range", TestWarpageTrimBelowOneSampleKeepsFullRange);
+            yield return new SmokeCase("Warpage rejects an invalid trim fraction", TestWarpageInvalidTrimFraction);
             yield return new SmokeCase("Datum plane evaluates an analytic raw-height surface", TestDatumPlaneAnalyticSurface);
             yield return new SmokeCase("Datum plane retains measurement for a local-limit failure", TestDatumPlaneToleranceFailure);
             yield return new SmokeCase("Datum plane rejects a near-vertical height-field orientation", TestDatumPlaneNearVertical);
@@ -976,6 +980,84 @@ namespace OpenVisionLab.Inspection.Smoke
             ThreeDInspectionResult result = tool.Execute(CreatePlaneMap(2, 2, 0.0, 0.0, 1.0));
 
             Require(result.ResultStatus == ThreeDInspectionResultStatus.InvalidParameter, "Negative warpage limit must be rejected.");
+        }
+
+        // 5 x 5 flat map with one 100-unit spike in the center. By symmetry the least-squares plane is flat at
+        // the mean (4 units), so 24 residuals are -4 and the spike residual is 96: full-range P-V is exactly 100.
+        private static HeightMap3D CreateSingleSpikeMap()
+        {
+            double[] heights = new double[25];
+            heights[12] = 100.0;
+            return new HeightMap3D(5, 5, 0.0, 0.0, 1.0, 1.0, heights);
+        }
+
+        private static void TestWarpageSpikeFullRangeByDefault()
+        {
+            WarpageInspectionTool tool = new WarpageInspectionTool(new WarpageInspectionOptions
+            {
+                MaximumPeakToValley = 1.0,
+                MinimumValidSamples = 25
+            });
+
+            ThreeDInspectionResult result = tool.Execute(CreateSingleSpikeMap());
+
+            Require(!result.Success && result.HasMeasurement, "The default warpage evaluation must be driven by the single spike.");
+            RequireApproximately(result.Metrics["PeakToValley"], 100.0, 1e-9, "Default peak-to-valley must be the full residual range.");
+            Require(!result.Metrics.ContainsKey("PeakToValleyUntrimmed") && !result.Metrics.ContainsKey("PeakToValleyTrimFraction"),
+                "Trim metrics must not appear when no trim is requested.");
+        }
+
+        private static void TestWarpageTrimmedPeakToValleyIgnoresSpike()
+        {
+            WarpageInspectionTool tool = new WarpageInspectionTool(new WarpageInspectionOptions
+            {
+                MaximumPeakToValley = 1.0,
+                MinimumValidSamples = 25,
+                PeakToValleyTrimFraction = 0.05
+            });
+
+            ThreeDInspectionResult result = tool.Execute(CreateSingleSpikeMap());
+
+            // floor(0.05 * 25) = 1 sample is dropped from each end, which removes the spike and one flat sample.
+            Require(result.Success, "Trimming one sample per end must remove the single spike from the peak-to-valley.");
+            RequireApproximately(result.Metrics["PeakToValley"], 0.0, 1e-9, "Trimmed peak-to-valley must be the flat-plane value.");
+            RequireApproximately(result.Metrics["PeakToValleyUntrimmed"], 100.0, 1e-9, "The full range must stay reported next to the trimmed value.");
+            RequireApproximately(result.Metrics["PeakToValleyTrimFraction"], 0.05, 1e-15, "The applied trim fraction must be reported.");
+            RequireApproximately(result.Metrics["MaximumResidual"] - result.Metrics["MinimumResidual"], 100.0, 1e-9, "Minimum and maximum residual stay the raw extremes.");
+            Require(result.MetricUnits["PeakToValleyUntrimmed"] == result.MetricUnits["PeakToValley"] && result.MetricUnits["PeakToValleyTrimFraction"] == "ratio", "Trim metric units are incomplete.");
+        }
+
+        private static void TestWarpageTrimBelowOneSampleKeepsFullRange()
+        {
+            WarpageInspectionTool tool = new WarpageInspectionTool(new WarpageInspectionOptions
+            {
+                MaximumPeakToValley = 1.0,
+                MinimumValidSamples = 25,
+                PeakToValleyTrimFraction = 0.03
+            });
+
+            ThreeDInspectionResult result = tool.Execute(CreateSingleSpikeMap());
+
+            // floor(0.03 * 25) = 0, so nothing is dropped and the spike still decides the verdict.
+            Require(!result.Success, "A trim that drops no sample must not hide the spike.");
+            RequireApproximately(result.Metrics["PeakToValley"], 100.0, 1e-9, "A zero-sample trim must equal the full range.");
+            RequireApproximately(result.Metrics["PeakToValleyUntrimmed"], 100.0, 1e-9, "The untrimmed range must be reported.");
+        }
+
+        private static void TestWarpageInvalidTrimFraction()
+        {
+            foreach (double fraction in new[] { -0.01, 0.5, 0.75, double.NaN, double.PositiveInfinity })
+            {
+                WarpageInspectionTool tool = new WarpageInspectionTool(new WarpageInspectionOptions
+                {
+                    MaximumPeakToValley = 1.0,
+                    PeakToValleyTrimFraction = fraction
+                });
+
+                ThreeDInspectionResult result = tool.Execute(CreatePlaneMap(3, 3, 0.0, 0.0, 1.0));
+
+                Require(result.ResultStatus == ThreeDInspectionResultStatus.InvalidParameter, "Trim fraction " + fraction + " must be rejected.");
+            }
         }
 
         private static void TestTwoPointLine()

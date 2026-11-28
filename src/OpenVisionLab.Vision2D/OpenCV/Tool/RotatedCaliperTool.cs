@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Drawing;
 using System.Linq;
 using System.Threading;
+using System.Diagnostics;
 using OpenCvSharp;
 using OpenVisionLab.Vision2D.Property;
 using OpenVisionLab.Vision2D.Result;
@@ -17,7 +18,10 @@ namespace OpenVisionLab.Vision2D.Tool
         public RotatedCaliperToolProperty property { get; private set; } = new RotatedCaliperToolProperty();
         // Per-instance test seam: one completed station before cancellation, no public progress or concurrency contract.
         internal Action SamplingCheckpoint;
+        private double samplingFitMilliseconds;
         public CaliperMeasurementEvidence LatestMeasurement { get; private set; }
+        /// <summary>Opt-in source-pixel station and fitted-geometry overlays. Does not change sampling, fitting or acceptance.</summary>
+        public bool UseDiagnosticOverlays { get; set; }
 
         public void SetProperty(RotatedCaliperToolProperty value) => property = value == null ? throw new ArgumentNullException(nameof(value)) : value.Copy();
         public override VisionToolResult Execute(Mat source) => Execute(source, CancellationToken.None);
@@ -36,6 +40,7 @@ namespace OpenVisionLab.Vision2D.Tool
         public override void Run()
         {
             ResetMeasurement();
+            long samplingStarted = Stopwatch.GetTimestamp();
             try
             {
                 ExecutionCancellationToken.ThrowIfCancellationRequested();
@@ -106,6 +111,7 @@ namespace OpenVisionLab.Vision2D.Tool
                 ReplaceResultImage(imageSource.Clone());
                 LatestMeasurement = new CaliperMeasurementEvidence(imageSource.Size(), settings.Shape, stations, used.Select(s => s.StationId).ToArray(),
                     excluded.ToArray(), line, circle, rms, max, coverage, gap, acceptance, reason);
+                samplingFitMilliseconds = (Stopwatch.GetTimestamp() - samplingStarted) * 1000D / Stopwatch.Frequency;
                 ExecutionCancellationToken.ThrowIfCancellationRequested();
             }
             catch { ResetMeasurement(); throw; }
@@ -160,6 +166,7 @@ namespace OpenVisionLab.Vision2D.Tool
         {
             IDictionary<string, double> metrics = base.CollectMetrics();
             if (LatestMeasurement == null) return metrics;
+            metrics["Caliper.SamplingFitMilliseconds"] = samplingFitMilliseconds;
             metrics["Caliper.ObservedPointCount"] = LatestMeasurement.OriginalPointIds.Count;
             metrics["Caliper.UsedPointCount"] = LatestMeasurement.UsedPointIds.Count;
             metrics["Caliper.MeasurementEstablished"] = LatestMeasurement.MeasurementEstablished ? 1 : 0;
@@ -191,6 +198,44 @@ namespace OpenVisionLab.Vision2D.Tool
             foreach (CaliperStationEvidence station in LatestMeasurement.Stations)
                 if (station.EdgePoint.HasValue) points.Points.Add(new PointF((float)station.EdgePoint.Value.X, (float)station.EdgePoint.Value.Y));
             yield return points;
+            if (!UseDiagnosticOverlays) yield break;
+            HashSet<int> used = new HashSet<int>(LatestMeasurement.UsedPointIds);
+            HashSet<int> excluded = new HashSet<int>(LatestMeasurement.ExcludedPointIds);
+            foreach (CaliperStationEvidence station in LatestMeasurement.Stations)
+            {
+                Point2d location = station.EdgePoint ?? station.StationCenter;
+                string status = excluded.Contains(station.StationId) ? "excluded" : used.Contains(station.StationId) ? "used" : station.Status.ToString();
+                yield return new VisionToolOverlay { Kind = VisionToolOverlayKind.Point, Center = new PointF((float)location.X, (float)location.Y), Label = "Caliper station " + station.StationId + ": " + status + " / input px" };
+            }
+            CaliperLineGeometry line = LatestMeasurement.Line;
+            if (line != null && used.Count > 0)
+            {
+                double tx = -line.NormalY, ty = line.NormalX;
+                double[] positions = LatestMeasurement.Stations.Where(s => used.Contains(s.StationId) && s.EdgePoint.HasValue)
+                    .Select(s => (s.EdgePoint.Value.X - line.CenterX) * tx + (s.EdgePoint.Value.Y - line.CenterY) * ty).ToArray();
+                yield return new VisionToolOverlay
+                {
+                    Kind = VisionToolOverlayKind.Line, Label = "Caliper fitted line / used station extent / input px",
+                    Start = new PointF((float)(line.CenterX + positions.Min() * tx), (float)(line.CenterY + positions.Min() * ty)),
+                    End = new PointF((float)(line.CenterX + positions.Max() * tx), (float)(line.CenterY + positions.Max() * ty))
+                };
+            }
+            CaliperCircleGeometry circle = LatestMeasurement.Circle;
+            if (circle != null)
+            {
+                yield return new VisionToolOverlay { Kind = VisionToolOverlayKind.Point, Center = new PointF((float)circle.CenterX, (float)circle.CenterY), Label = FormattableString.Invariant($"Caliper fitted circle center / radius {circle.Radius:0.####} input px (display rounding)") };
+                const int segments = 64;
+                for (int index = 0; index < segments; index++)
+                {
+                    double first = index * 2D * Math.PI / segments, last = (index + 1) * 2D * Math.PI / segments;
+                    yield return new VisionToolOverlay
+                    {
+                        Kind = VisionToolOverlayKind.Line, Label = "Caliper fitted circle / display segment / input px",
+                        Start = new PointF((float)(circle.CenterX + circle.Radius * Math.Cos(first)), (float)(circle.CenterY + circle.Radius * Math.Sin(first))),
+                        End = new PointF((float)(circle.CenterX + circle.Radius * Math.Cos(last)), (float)(circle.CenterY + circle.Radius * Math.Sin(last)))
+                    };
+                }
+            }
         }
         protected override void Dispose(bool disposing)
         {
@@ -199,6 +244,7 @@ namespace OpenVisionLab.Vision2D.Tool
         }
         private void ResetMeasurement()
         {
+            samplingFitMilliseconds = 0;
             LatestMeasurement = null;
             if (imageResult != null && !imageResult.IsDisposed) imageResult.Dispose();
             imageResult = null;
