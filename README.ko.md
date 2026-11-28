@@ -2,7 +2,7 @@
 
 C# 애플리케이션에 2D 검사 도구와 높이 맵 / 전체 XYZ 3D 알고리즘을 연결하세요.
 
-[![Source v3.3.0-rc.5](https://img.shields.io/badge/source-v3.3.0--rc.5-blue)](Directory.Build.props) [![Libraries .NET Standard 2.0](https://img.shields.io/badge/libraries-.NET_Standard_2.0-512BD4)](src/OpenVisionLab.Vision3D/OpenVisionLab.Vision3D.csproj) [![Native runtime Windows x64](https://img.shields.io/badge/native_runtime-Windows_x64-0078D6)](src/OpenVisionLab.Core/OpenVisionLab.Core.csproj)
+[![Source v3.3.0](https://img.shields.io/badge/source-v3.3.0-blue)](Directory.Build.props) [![Libraries .NET Standard 2.0](https://img.shields.io/badge/libraries-.NET_Standard_2.0-512BD4)](src/OpenVisionLab.Vision3D/OpenVisionLab.Vision3D.csproj) [![Native runtime Windows x64](https://img.shields.io/badge/native_runtime-Windows_x64-0078D6)](src/OpenVisionLab.Core/OpenVisionLab.Core.csproj)
 
 [English](README.md) · **한국어**
 
@@ -46,17 +46,17 @@ Console.WriteLine($"{result.ResultImage.Width}x{result.ResultImage.Height}");
    [3D 시작 예제](docs/sdk-reference.md#3d-quick-start)를 따라갑니다.
    오류·지표·단위·소유권을 확인한 뒤 애플리케이션의 판정과 연결합니다.
 
-이 체크아웃의 소스 버전은 **`3.3.0-rc.5`**이며 [Directory.Build.props](Directory.Build.props)에
-정의된 사전 버전입니다. CLR 어셈블리 식별 버전은 `3.0.0.0`을 유지합니다.
-소스 버전이 해당 NuGet 패키지나 바이너리 릴리스의 게시를 뜻하지는 않습니다.
-기존 애플리케이션을 업데이트하기 전에 [버전 이력](docs/sdk-reference.md#version)과
+이 체크아웃의 소스 버전은 **`3.3.0`**이며 [Directory.Build.props](Directory.Build.props)에
+정의되어 있습니다. CLR 어셈블리 식별 버전은 `3.0.0.0`을 유지합니다.
+GitHub의 `v3.3.0` 릴리스는 소스 릴리스이며, NuGet.org 패키지는 따로 게시합니다(아래 참고).
+기존 애플리케이션을 업데이트하기 전에 [변경 이력](CHANGELOG.md)과
 [2.9.1 → 3.0 마이그레이션 안내](docs/MIGRATING_LIB_2_9_1_TO_OPENVISIONLAB_3_0.md)를 읽으세요.
 
 ### 패키지 파일과 오프라인 사용
 
 [3.3.0-rc.2 GitHub 사전 릴리스](https://github.com/Noah8218/OpenVisionLab-Vision-SDK/releases/tag/v3.3.0-rc.2)에는
-SDK `.nupkg` 6개와 SHA-256 목록이 있습니다. 이 파일은 rc.2 그대로이며 rc.3~rc.5 소스
-업데이트가 기존 파일을 교체하거나 새 패키지 게시를 뜻하지는 않습니다.
+SDK `.nupkg` 6개와 SHA-256 목록이 있습니다. 이 파일은 rc.2 그대로이며 rc.3~3.3.0 소스
+버전이 기존 파일을 교체하지 않고, 3.3.0 패키지는 아직 게시하지 않았습니다.
 6개를 한 로컬 경로에 내려받아 SHA-256을 대조하고, 해당 릴리스 소비에는
 `PackageVersion=3.3.0-rc.2`를 지정하세요. GitHub 자산과 NuGet.org는 별도 게시 채널입니다.
 
@@ -76,22 +76,6 @@ source를 clear하고 전체 의존성 피드만 지정합니다. 필요한 .NET
 참조·targeting pack과 runtime은 오프라인 사용 전에 설치해야 합니다. source 제한과
 실제 네트워크 차단 시험은 별개이며 kit는 framework 설치를 대신하지 않습니다.
 기존 native 재배포 제한은 유지합니다.
-
-### 최근 버전 이력
-
-이 프로젝트는 명시적인 버전 번호로 관리합니다.
-
-| 버전 | 날짜 | 변경 내용 |
-| --- | --- | --- |
-| `3.3.0-rc.5` | 2026-11-29 | Warpage에 선택형 trimmed peak-to-valley를, 표면 자세 정밀화에 선택형 trimmed RMSE 품질 한도를 추가했습니다. RotatedCaliperTool에 선택형 진단 오버레이와 샘플링 시간 지표를 추가했습니다. Matching과 EdgeBased 매칭은 실행 시점에도 pose grid를 다시 검사하고, 앞뒤가 바뀐 각도·배율 범위를 받아들입니다. FirstInspection Host 예제에 출력 검증, 유사 변환 교정, 재생 기능을 더하고 WPF 재생 예제를 추가했습니다. |
-| `3.3.0-rc.4` | 2026-11-28 | SiftTool 특징점 매칭 각도를 템플릿 윗변에서 MatchingTool과 같은 부호 규칙으로 계산하도록 고쳤습니다. 회전 없는 매칭은 90° 대신 0°, 회전 θ는 90° − θ 대신 θ로 보고합니다. |
-| `3.3.0-rc.3` | 2026-11-16 | Matching 탐색 grid를 제한하고 Host 종료·촬영 deadline·terminal 결과를 보강했습니다. Caliper 품질을 선택형 Pipeline acceptance에 연결하고 고정 패키지 소비 검사를 추가했습니다. |
-| `3.3.0-rc.2` | 2026-11-16 | 실패·취소와 프레임·raw 높이 소유권을 보강하고 선·원 캘리퍼와 장비 없는 프레임 Host 예제를 추가했습니다. |
-| `3.3.0-rc.1` | 2026-11-02 | 9점 표면 보정, 물리 엣지 gap/flush와 협력 취소를 추가했습니다. |
-| `3.2.0-rc.5` | 2026-10-12 | CI에서 패키지 검증 오류를 보존하도록 개선했습니다. |
-| `3.2.0-rc.4` | 2026-10-12 | QR 판독, 선택형 3D CUDA 연산과 소비자 안내를 추가했습니다. |
-| `3.1.0` | 2026-10-04 | 선택형 CUDA 엣지 점수 계산과 표면 측정을 개선했습니다. |
-| `3.0.0` | 2026-08-05 | OpenVisionLab 패키지·DLL·네임스페이스 이름을 도입했습니다. |
 
 ## 핵심 기능
 
