@@ -7,6 +7,12 @@ Notable changes to OpenVisionLab Vision SDK. The format follows
 
 ## [Unreleased]
 
+## [3.4.1] - 2026-12-04
+
+### Changed
+
+- Update the English and Korean READMEs with package build instructions and images from the slot measurement example, including the missing-wall result.
+
 ## [3.4.0] - 2026-12-04
 
 ### Added

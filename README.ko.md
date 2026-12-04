@@ -1,227 +1,115 @@
 # OpenVisionLab Vision SDK
 
-C# 애플리케이션에 2D 검사 도구와 높이 맵 / 전체 XYZ 3D 알고리즘을 연결하세요.
-
-[![Source v3.4.0](https://img.shields.io/badge/source-v3.4.0-blue)](Directory.Build.props) [![Libraries .NET Standard 2.0](https://img.shields.io/badge/libraries-.NET_Standard_2.0-512BD4)](src/OpenVisionLab.Vision3D/OpenVisionLab.Vision3D.csproj) [![Native runtime Windows x64](https://img.shields.io/badge/native_runtime-Windows_x64-0078D6)](src/OpenVisionLab.Core/OpenVisionLab.Core.csproj)
-
 [English](README.md) · **한국어**
 
-SDK는 이미지·측정값·결과 근거를 반환합니다. 영상 수집, 화면 표시, ROI 편집,
-레시피 저장과 최종 설비 판정은 사용하는 애플리케이션이 담당합니다.
+C#으로 부품의 위치를 찾고 치수를 재는 라이브러리입니다. 2D 영상에서는 슬롯의 양쪽 벽을 찾아 폭을 재고, 3D 높이 맵에서는 두 면의 높이 차이를 구할 수 있습니다. 카메라 입력, 화면 표시, 도면 공차에 따른 합격 판정은 장비 프로그램에서 처리합니다.
 
-## 짧은 검사 예제
+현재 소스 버전 **3.4.1** · [변경 이력](CHANGELOG.md). [GitHub에서 내려받을 수 있는 패키지](https://github.com/Noah8218/OpenVisionLab-Vision-SDK/releases/tag/v3.3.0-rc.2)는 **3.3.0-rc.2**입니다. 아래 예제는 이 저장소의 소스로 패키지를 만들어 실행합니다.
 
-```csharp
-using System;
-using OpenCvSharp;
-using OpenVisionLab.Vision2D;
-using OpenVisionLab.Vision2D.Property;
-using OpenVisionLab.Vision2D.Tool;
+## 슬롯 폭 재기
 
-using Mat source = new Mat(16, 16, MatType.CV_8UC1, new Scalar(100));
-using ThresholdTool tool = new ThresholdTool();
-tool.SetProperty(new ThresholdToolProperty { Threshold = 50 });
-using VisionToolResult result = tool.Execute(source);
-if (!result.Success) throw new InvalidOperationException($"{result.ErrorName}: {result.Message}");
-Console.WriteLine($"{result.ResultImage.Width}x{result.ResultImage.Height}");
-```
+[측정 예제](samples/OpenVisionLab.MeasurementDemo/README.md)는 시험용 흑백 영상을 직접 만듭니다. 청록색 점은 왼쪽 벽, 주황색 점은 오른쪽 벽에서 찾은 경계점입니다. 폭을 잰 위치에는 두 벽을 잇는 노란 선이 그려집니다.
 
-관리형·네이티브 의존성을 설정한 뒤의 예상 출력은 `16x16`입니다.
-기본 이진화 설정은 이 상수 입력을 흰색 이미지로 변환합니다.
-입력 `source`는 호출자, 출력 이미지는 결과 객체 소유이며 결과와 도구를 함께 해제합니다.
-
-## 세 단계로 시작하기
-
-1. **Windows x64 환경을 준비합니다.** 소스 빌드는 [global.json](global.json)의
-   .NET SDK `8.0.423`을 선택하며 검증 스크립트에는 PowerShell 7이 필요합니다.
-   라이브러리 대상은 `netstandard2.0`입니다. 빌드에 사용하는 SDK 버전과
-   소비 애플리케이션의 대상 프레임워크는 구분합니다.
-2. **필요한 모듈을 참조합니다.** 선택한 피드의 정확한 불변 패키지 버전을 사용하고
-   SDK 패키지를 호환되는 같은 버전으로 맞춥니다.
-   [Vision2D 패키지 안내](src/OpenVisionLab.Vision2D/README.md)부터 확인하세요.
-   소스를 참조한다면 [관리형·네이티브 참조 예제](docs/sdk-reference.md#installation-and-references)를 따릅니다.
-   프로젝트 참조만으로는 OpenCvSharp 런타임 전체가 제공되지 않습니다.
-3. **실행하고 결과를 확인합니다.** 위 메모리 입력 예제 다음으로
-   [첫 검사 흐름](#first-inspection-example) 또는
-   [3D 시작 예제](docs/sdk-reference.md#3d-quick-start)를 따라갑니다.
-   오류·지표·단위·소유권을 확인한 뒤 애플리케이션의 판정과 연결합니다.
-
-현재 버전 `3.4.0` · [변경 이력](CHANGELOG.md)
-
-아래에서 안내하는 다운로드용 패키지는 현재 소스보다 오래되었습니다.
-기존 애플리케이션을 업데이트하기 전에 [2.9.1 → 3.0 마이그레이션 안내](docs/MIGRATING_LIB_2_9_1_TO_OPENVISIONLAB_3_0.md)를 읽으세요.
-
-### 패키지 파일과 오프라인 사용
-
-[3.3.0-rc.2 GitHub 사전 릴리스](https://github.com/Noah8218/OpenVisionLab-Vision-SDK/releases/tag/v3.3.0-rc.2)에는
-SDK `.nupkg` 6개와 SHA-256 목록이 있습니다. 이 파일의 버전은 `3.3.0-rc.2`입니다.
-6개를 한 로컬 경로에 내려받아 SHA-256을 대조하고, 해당 릴리스 소비에는
-`PackageVersion=3.3.0-rc.2`를 지정하세요. GitHub 자산과 NuGet.org는 별도 게시 채널입니다.
-
-SDK 6개 경로와 전체 의존성을 포함한 피드는 구분합니다.
-[`Test-SdkArtifactConsumers.ps1`](eng/Test-SdkArtifactConsumers.ps1)에
-`-PackageDirectory`, `-ExpectedVersion`, `-ExpectedCommit`, `-QrFixtureDirectory`와
-새 `-OutputDirectory`를 지정하면 의존성을 온라인으로 준비하고 package/DLL/native
-hash를 기록한 뒤, 독립된 빈 cache와 로컬 source만으로 net48/x64/C# 7.3,
-net8/win-x64와 FirstInspection CLI를 검사합니다. QR fixture는 smoke 실행 파일의
-`--export-qr-fixtures`로 생성합니다. 이전 공개 파일은 `-ProvenanceSourceDirectory`에
-그 파일의 소스 checkout을 지정하며 consumer와 package의 source commit을 구분합니다.
-
-고정 SDK 파일, 준비한 `-DependencyCache`, 정확한 버전/commit과 새 출력 경로로
-[`New-SdkOfflineKit.ps1`](eng/New-SdkOfflineKit.ps1)을 사용해 kit를 생성할 수 있습니다.
-`-VerifyOnly`로 manifest를 확인한 뒤 복원하세요. 생성된 `NuGet.Config`는 다른
-source를 clear하고 전체 의존성 피드만 지정합니다. 필요한 .NET SDK, framework
-참조·targeting pack과 runtime은 오프라인 사용 전에 설치해야 합니다. source 제한과
-실제 네트워크 차단 시험은 별개이며 kit는 framework 설치를 대신하지 않습니다.
-기존 native 재배포 제한은 유지합니다.
-
-## 핵심 기능
-
-<a id="blobtool"></a>
-
-| 필요한 기능 | 모듈과 계약 |
+| 양쪽 벽을 찾은 영상 | 오른쪽 벽이 없는 영상 |
 | --- | --- |
-| 이진화·필터·엣지·윤곽선·매칭·LineGauge·회전 선/원 캘리퍼·QR 판독 | [Vision2D](src/OpenVisionLab.Vision2D/README.md) |
-| 연결 객체와 면적 필터링 | [Vision2D.Blob](src/OpenVisionLab.Vision2D.Blob/README.md) |
-| 높이 맵 측정·전체 XYZ 기하·필터·정합·표면/메시 도구 | [Vision3D](src/OpenVisionLab.Vision3D/README.md) · [도구 목록](docs/three-d-inspection.md#public-tool-catalog) |
-| 원래 결과를 보존하는 2D·단일 높이 맵 순차 검사 | [Inspection](src/OpenVisionLab.Inspection/README.md) |
-| 좌표·직선 계산과 OpenCV 런타임 파일 | [Core](src/OpenVisionLab.Core/README.md) |
-| 선택형 CUDA 세션과 실행별 CPU 전환 근거 | [Compute](src/OpenVisionLab.Compute/README.md) |
+| ![왼쪽과 오른쪽 벽에서 각각 9점을 찾고 노란 선을 따라 폭 20픽셀을 측정한 결과](docs/images/measurement-slot-normal.png) | ![왼쪽 벽에서만 9점을 찾아 폭을 측정할 수 없는 결과](docs/images/measurement-slot-missing.png) |
+| 폭 20 px. 예제의 교정값으로 환산하면 10 mm입니다. | 상태는 `NoSupportedPair`이고 폭은 `null`입니다. |
 
-기본 실행은 CPU입니다. 선택형 CUDA는 일부 엣지 기반 매칭 점수와
-결정적 3D Median/LocalMedian 연산에 적용됩니다. Normal 준비, Scharr와
-3D 표면 자세 검색은 CPU를 유지합니다. 호환되는 CUDA 네이티브 모듈은 별도이며
-장치 탐색 성공만으로 가속을 입증하지 않습니다. 실행 결과의 `AccelerationApplied`와
-`FallbackReason`, [Compute 계약](src/OpenVisionLab.Compute/README.md#local-operations)을 확인하세요.
-
-## 검사 흐름
-
-```text
-Host 입력 수집 → 설정/학습 → 명시적 실행
-    → 오류·지표·근거 확인 → Host 판정과 표시 → 해제
-```
-
-2D는 Tool을 설정하고 `Execute(Mat)`을 호출합니다. 호출자 입력을 보존하고
-`VisionToolResult`를 해제하기 전에 사용합니다. 같은 인스턴스의 설정·실행·해제는
-직렬로 처리합니다. [Pipeline XML](docs/sdk-reference.md#pipeline-usage)은 설정을 담으며
-파일·데이터베이스·저장물 해석은 호스트가 담당합니다.
-
-3D는 [3D 계약](docs/three-d-inspection.md)에 따라 높이 맵, 전체 XYZ 형식 입력,
-다중 입력 측정 중 알맞은 경로를 선택하고 단위·좌표계·유효 비율을 선언합니다.
-높이 맵의 `NotMeasured`와 형식별 도구의 `Success`/`Passed`는 의미가 다릅니다.
-다중 입력·메시 도구는 `IThreeDInspectionTool`을 거치지 않고 직접 실행합니다.
-
-<a id="first-inspection-example"></a>
-
-### 첫 검사 예제
-
-[슬롯 폭 첫 검사 안내](samples/OpenVisionLab.FirstInspection/SLOT_FIRST_USE.ko.md) · [슬롯·코너·교정 데모](samples/OpenVisionLab.MeasurementDemo/README.md)
-
-[패키지만 참조하는 콘솔 예제](samples/OpenVisionLab.FirstInspection/Program.cs)는
-학습·기준점 위치·이동된 ROI·존재 검사·픽셀 엣지 측정을 연결합니다.
-순서는 **prepare → teach → inspect → load → inspect 재실행**입니다.
-정확한 패키지 버전·피드와 [전체 명령·결과·종료 코드 계약](docs/sdk-reference.md#first-inspection-example)을 사용하세요.
-`load`는 설정을 검증·복원하며 검사나 CUDA 탐색을 하지 않습니다.
-예제의 `Accepted`는 한정된 근거이며 최종 설비 판정은 애플리케이션 책임입니다.
-
-<a id="qr-configure-restore-and-explicit-inspection"></a>
-
-같은 예제의 [QR 흐름](docs/sdk-reference.md#qr-configure-restore-and-explicit-inspection)은
-**configure → load → inspect**에 위치 보정 ROI·기대 문자열·실패 후 복구를 더합니다.
-QR 판독 성공과 호스트의 문자열 비교 결과는 구분합니다.
-
-[장비 없는 프레임 Host](docs/sdk-reference.md#device-free-frame-host)는
-**host prepare → host load → host run**을 제공합니다. raw 데이터를 보존하고
-shot과 설정 revision으로 검사·표시·티칭을 연결하며, 큐 제한·취소·종료를 다룹니다.
-카메라 드라이버나 화면을 제공하는 기능은 아니며 콘솔 통합 예제입니다.
-저장소 밖에서 실행하려면 예제 프로젝트와 그 폴더의 모든 C# 소스 파일을 복사하세요.
-
-[`RotatedCaliperTool`](src/OpenVisionLab.Vision2D/README.md#rotated-caliper-line-and-circle)은
-입력 픽셀 좌표에서 선과 원을 측정합니다. 기하 측정 성립과 설정된 품질 합격을
-구분하며, 품질 기준을 켜지 않으면 `NotEvaluated`를 반환합니다.
-선택형 [`caliper-quality.pipeline.xml`](samples/OpenVisionLab.FirstInspection/caliper-quality.pipeline.xml)은
-`Caliper.QualityAccepted >= 1`을 요구합니다. 미평가일 때는 해당 metric이 없어
-이 조건을 통과하지 않습니다. 기존 `Success`와 입력 픽셀 단위 의미는 유지합니다.
-[metric 계약](src/OpenVisionLab.Vision2D/README.md#rotated-caliper-line-and-circle)을 확인하세요.
-
-Matching과 Edge matching은 활성 angle/scale grid만 모델 할당 전에 검증합니다.
-전체·coarse 탐색이 설정 범위를 지키며 fine/coarse/scale의 조합 상한은 10,000입니다.
-수치 규칙의 원본은 [`MatchingPoseGrid`](src/OpenVisionLab.Vision2D/OpenCV/Tool/MatchingPoseGrid.cs)입니다.
-이 제한은 생성할 작업량을 제한하며 생산 takt나 프로세스 전체 메모리를 보장하지 않습니다.
-
-## 소스 빌드
+같은 설정으로 더 넓은 슬롯을 재면 24 px, 12 mm가 나옵니다. 여기서 mm 값은 합성 교정 격자를 기준으로 합니다. 실물 치수를 재려면 `PlanarCalibrationTeaching.Teach`에 교정판의 도면 좌표와 영상에서 찾은 대응점을 넘겨 측정 평면을 교정하세요. [평면 교정 방법](src/OpenVisionLab.Vision2D/README.md#teach-a-planar-calibration-and-measure-in-millimeters)
 
 <a id="clone-and-develop-on-another-pc"></a>
 
-Windows x64의 짧은 체크아웃 경로와 위에서 지정한 도구를 사용합니다.
-저장소 루트에서 소스 트리 밖의 출력 경로를 선택하세요.
+### 예제 실행
+
+Windows x64에서 PowerShell 7과 [global.json](global.json)에 지정된 .NET SDK 8.0.423을 준비하세요. Windows Server에서는 번들 OpenCV 런타임을 사용하려면 Media Foundation도 필요합니다. 아래 명령은 저장소 루트에서 실행합니다. 의존 패키지를 받을 수 있도록 NuGet 설정에서 nuget.org를 켜 두세요. 복원 명령은 방금 만든 SDK 패키지 폴더도 함께 사용합니다.
 
 ```powershell
-dotnet --version
-dotnet tool restore
-$outputRoot = Read-Host "Absolute directory for build output"
-dotnet build OpenVisionLab.VisionSdk.sln -c Release --artifacts-path "$outputRoot/build"
-if ($LASTEXITCODE -ne 0) { throw "Build failed." }
-$smoke = "$outputRoot/build/bin/OpenVisionLab.Inspection.Smoke/release/OpenVisionLab.Inspection.Smoke.dll"
-dotnet $smoke
+$env:DOTNET_ADD_GLOBAL_TOOLS_TO_PATH = 'false'
+$feed = Join-Path $PWD 'artifacts/packages'
+$demo = 'samples/OpenVisionLab.MeasurementDemo/OpenVisionLab.MeasurementDemo.csproj'
+$output = Join-Path $PWD 'artifacts/measurement-demo'
+
+dotnet pack OpenVisionLab.VisionSdk.sln -c Release -o "$feed"
+if ($LASTEXITCODE -ne 0) { throw 'dotnet pack failed' }
+
+dotnet restore $demo -p:SdkPackageVersion=3.4.1 "-p:RestoreAdditionalProjectSources=$feed"
+if ($LASTEXITCODE -ne 0) { throw 'dotnet restore failed' }
+
+dotnet run --project $demo -c Release --no-restore -p:SdkPackageVersion=3.4.1 -- "$output"
 ```
 
-스모크 실행 파일은 합성 입력의 계약·회귀를 검사합니다. Windows Server에서는
-번들 OpenCV 런타임이 사용하는 Media Foundation도 필요합니다.
-집중·API·패키지 검사는 [전체 소스 준비 안내](docs/sdk-reference.md#clone-and-develop-on-another-pc),
-[개발자 Start Here](docs/README.md#start-here), [CI 구성](.github/workflows/build.yml)을 따릅니다.
-CI는 검사를 정의하며 패키지를 게시하거나 릴리스를 만들지 않습니다.
-
-## 상세 문서
+`artifacts/measurement-demo` 폴더의 `normal-overlay.png`와 `missing-overlay.png`를 열어 두 결과를 비교해 보세요. 같은 폴더에서 `CornerTool.Configure`의 최대 검출 수를 4개와 12개로 바꾼 결과도 비교할 수 있습니다. 측정 좌표는 `results.json`에 저장됩니다. 다시 실행하면 예제의 출력 파일을 덮어씁니다.
 
 <a id="2d-quick-start"></a>
+
+### C#에서 폭을 구하는 부분
+
+`RotatedCaliperTool.Measure`가 각 벽을 찾고, 3.4.0에 추가된 `CaliperEdgePairSelection.Select`가 두 벽 사이의 폭을 구합니다. `leftSettings`와 `rightSettings`에는 각 벽을 찾을 위치와 방향을 지정합니다. `sectionCenter`와 `sectionDirection`은 원본 영상에서 폭을 잴 단면의 중심과 방향입니다. 이 예제의 단면은 왼쪽에서 오른쪽으로 향합니다. [전체 코드](samples/OpenVisionLab.MeasurementDemo/Program.cs)
+
+```csharp
+var left = RotatedCaliperTool.Measure(image, leftSettings);
+var right = RotatedCaliperTool.Measure(image, rightSettings);
+
+var pair = CaliperEdgePairSelection.Select(
+    new[] { left }, new[] { right }, sectionCenter, sectionDirection,
+    maximumParallelAngleDegrees: 3, maximumSupportDistancePx: 2, equivalentIntersectionPx: 0.35);
+
+double? widthPx = pair.Measurement?.WidthPx;
+```
+
+한쪽에 경계 후보가 여러 개라면 해당 후보들을 모두 `Select`에 넘깁니다. 공차와 비교하기 전에 `pair.Status`를 확인하세요. 서로 다른 벽 쌍이 모두 가능하면 `Ambiguous`, 지정한 단면에서 폭을 잴 수 있는 쌍이 없으면 `NoSupportedPair`를 반환합니다. [두 경계 선택 기준](src/OpenVisionLab.Vision2D/README.md#choose-a-supported-edge-pair)
+
+## 기능별 모듈
+
+<a id="blobtool"></a>
+
+| 모듈 | 용도 |
+| --- | --- |
+| [Vision2D](src/OpenVisionLab.Vision2D/README.md) | 템플릿으로 부품 위치를 찾고, 선·원·윤곽을 측정합니다. 라인 게이지와 회전 캘리퍼, QR 판독, 얼룩·스크래치 검사도 여기에 있습니다. |
+| [Vision2D.Blob](src/OpenVisionLab.Vision2D.Blob/README.md) | 서로 연결된 픽셀을 하나의 물체로 묶고 면적이나 형상으로 걸러냅니다. |
+| [Vision3D](src/OpenVisionLab.Vision3D/README.md) | 높이 맵에서 단차와 비드 단면을 잽니다. XYZ 점군의 기하 측정, 표면 정합, 메시 편차 검사도 지원합니다. [3D 도구 목록](docs/three-d-inspection.md#public-tool-catalog) |
+| [Inspection](src/OpenVisionLab.Inspection/README.md) | 2D 도구나 단일 높이 맵 검사를 순서대로 실행하고 각 검사 결과를 읽습니다. |
+| [Core](src/OpenVisionLab.Core/README.md) | 좌표·직선 계산과 OpenCV 런타임을 제공합니다. |
+| [Compute](src/OpenVisionLab.Compute/README.md) | 지원 연산에 CUDA를 요청합니다. 실제 가속 여부와 CPU로 전환한 이유는 결과의 `AccelerationApplied`와 `FallbackReason`에서 확인합니다. |
+
+기본 연산은 CPU에서 실행합니다. 별도 CUDA 모듈을 연결하면 일부 에지 매칭 점수 계산과 3D Median/LocalMedian 필터를 가속할 수 있습니다. 3D 표면 자세 검색은 CPU에서 실행합니다. [연산별 지원 범위](src/OpenVisionLab.Compute/README.md#local-operations)
+
+<a id="first-inspection-example"></a>
+<a id="qr-configure-restore-and-explicit-inspection"></a>
+
+## 부품별 검사 예제
+
+- **촬영할 때마다 부품 위치가 달라지는 경우** · `FirstInspection`은 기준부를 학습하고, 다음 영상에서 그 위치를 찾아 측정 영역을 함께 옮깁니다. 저장한 레시피는 `load`로 열고 `inspect`로 검사합니다. [슬롯 폭 검사 따라 하기](samples/OpenVisionLab.FirstInspection/SLOT_FIRST_USE.ko.md) · [명령과 종료 코드](docs/sdk-reference.md#first-inspection-example)
+- **핀 누락과 표면 흠집** · `PinLayout`은 중간에 핀이 빠져도 뒤쪽 핀의 이름을 유지합니다. `SurfaceAppearance`는 얼룩이나 스크래치를 검사합니다. 스크래치 검사 결과에는 실제로 검사할 수 있었던 픽셀 수도 들어 있습니다. [핀 예제](samples/OpenVisionLab.PinLayout) · [표면 검사 예제](samples/OpenVisionLab.SurfaceAppearance)
+- **프레임 처리와 QR 판독** · 콘솔 예제에서 저장된 프레임으로 큐가 찼을 때의 처리, 취소, 종료를 확인할 수 있습니다. QR 예제는 부품 위치에 맞춰 판독 영역을 옮기고 읽은 문자열을 기댓값과 비교합니다. [프레임 처리 예제](docs/sdk-reference.md#device-free-frame-host) · [QR 예제](docs/sdk-reference.md#qr-configure-restore-and-explicit-inspection)
+
+### 장비 프로그램에서 호출할 때
+
+`Mat`을 입력받는 2D 도구는 속성을 설정한 뒤 `Execute`를 호출합니다. 입력 영상은 호출자가 관리합니다. 출력 영상은 `VisionToolResult`가 소유하므로 결과를 읽은 뒤 해제하세요. 같은 도구 인스턴스의 설정·실행·해제는 한 번에 하나씩 처리합니다. 파이프라인을 저장할 때는 XML 설정과 그 설정이 참조하는 파일을 장비 프로그램에서 관리합니다. [2D 기본 예제](docs/sdk-reference.md#2d-quick-start) · [파이프라인 XML](docs/sdk-reference.md#pipeline-usage)
+
+취소를 요청했을 때 네이티브 함수가 실행 중이면 해당 호출이 끝날 때까지 기다린 뒤 도구를 다시 사용하거나 입력 영상을 해제하세요.
+
+3D 검사에서는 단위, 좌표계, 측정에 필요한 유효 데이터 비율을 지정하세요. 검사가 정상적으로 실행돼도 치수가 공차를 벗어날 수 있습니다. `NotMeasured`이면 공차와 비교할 측정값이 없습니다. 입력이 여러 개이거나 메시를 다루는 도구는 해당 API를 직접 호출합니다. [3D 기본 예제](docs/sdk-reference.md#3d-quick-start) · [3D 입력과 결과](docs/three-d-inspection.md)
+
 <a id="packaging-notes"></a>
 
-| 주제 | 안내 |
-| --- | --- |
-| 2D Canny·3D 두께 예제 | [2D 시작](docs/sdk-reference.md#2d-quick-start) · [3D 시작](docs/sdk-reference.md#3d-quick-start) |
-| 도구·속성·Pipeline·오버레이·네이티브 이미지 수명 | [SDK 참조](docs/sdk-reference.md#2d-tool-execution-model) |
-| 입력·채널·ROI·오류·취소·복구 계약 | [2D 계약](src/OpenVisionLab.Vision2D/README.md#input-and-option-contracts) · [3D 계약](docs/three-d-inspection.md#execution-failure-and-lifetime-boundaries) |
-| 매칭과 객체 근거 | [Auto MPoint](docs/AUTO_MPOINT_V1.md) · [고유 엣지 매칭](docs/EDGE_BASED_UNIQUE_MATCH_V1.md) · [Blob/Contour 후보](docs/OBJECT_CANDIDATE_CONTRACT.md) |
-| 버전 이력·프로젝트 구조·레거시 API·패키징 | [전체 참조](docs/sdk-reference.md) · [패키징 안내](docs/sdk-reference.md#packaging-notes) |
-| 빌드·네이티브 의존성·이전 | [소스 준비](docs/sdk-reference.md#clone-and-develop-on-another-pc) · [참조 설정](docs/sdk-reference.md#installation-and-references) · [마이그레이션](docs/MIGRATING_LIB_2_9_1_TO_OPENVISIONLAB_3_0.md) |
+## 빌드와 오프라인 설치
 
-모듈별 README는 각 프로젝트에 그대로 두며 해당 패키지에 포함됩니다.
-[문서 색인](docs/README.md)의 기존 개발자 읽기 순서도 유지합니다.
-API·빌드·마이그레이션·버전 정보는 상세 참조에서 확인하세요.
+라이브러리는 `netstandard2.0`을 대상으로 하며, 번들 네이티브 런타임은 Windows x64용입니다. 패키지 참조 방식은 .NET 8과 .NET Framework 4.8/x64에서 검증했습니다. 한 프로그램에서 사용하는 SDK 패키지 버전은 통일하세요. 소스 프로젝트를 직접 참조할 때는 OpenCvSharp의 관리형 DLL과 네이티브 DLL도 함께 준비해야 합니다. [소스 빌드](docs/sdk-reference.md#clone-and-develop-on-another-pc) · [참조 설정](docs/sdk-reference.md#installation-and-references)
 
-## 한계와 검증 범위
+오프라인 장비에 옮길 때는 [New-SdkOfflineKit.ps1](eng/New-SdkOfflineKit.ps1)에 SDK 패키지 6개, 패키지 버전과 소스 커밋, 의존 패키지 캐시, 새 출력 폴더를 지정합니다. 스크립트가 로컬 피드와 `NuGet.Config`, 파일 목록을 만듭니다. 복사 후 `-VerifyOnly`로 파일을 대조하세요. 장비에는 필요한 .NET SDK, 런타임과 타기팅 팩을 미리 설치해야 합니다. [오프라인 패키지 검사](eng/Test-SdkArtifactConsumers.ps1)
 
-- 네이티브 런타임의 주 환경은 Windows x64입니다. `netstandard2.0`이 모든 OS·호스트
-  지원을 입증하지는 않습니다. 기존 패키지 소비자 검사는 .NET 8과 .NET Framework 4.8/x64를 다룹니다.
-- SDK는 연산과 근거를 제공합니다. 수집·표시·레시피 영속화·교정 승인·생산 수용은 호스트 책임입니다.
-- 합성 스모크 검사는 센서 정확도·Gauge R&R·고객 공차·생산 Takt를 입증하지 않습니다.
-  [기존 결과 이미지](docs/sdk-reference.md#example-detection-images)는 추적 가능한 재현 명세가 없는 합성 설명 이미지입니다.
-- 취소는 협력 방식이며 timeout으로 네이티브 작업을 강제 중단할 수 없습니다.
-  Compute 세션 공유 시 문서의 직렬 실행·수명 계약을 지켜야 합니다.
-- 높이 맵은 단위·좌표계·유효 비율 계약이 필요합니다. `HeightMapInputRequirements`를
-  생략하는 호환 모드는 생산 레시피의 선언을 대신하지 않습니다.
-- 일부 `CV*`/`C*` 레거시 API는 3.x에서 유지됩니다. 번들 네이티브 런타임에서
-  `SiftTool`은 문서에 명시된 ORB 전환을 사용하므로 실제 검출기 근거를 확인하세요.
+공개 저장소의 [CI](.github/workflows/build.yml)는 패키지를 만들어 검사한 뒤 XML·JSON 보고서만 올립니다. 예전 사전 릴리스의 패키지를 사용할 때는 내려받은 `.nupkg` 6개의 SHA-256을 릴리스 페이지의 목록과 대조하세요.
 
-## 생태계
+## 관련 문서
 
-| 애플리케이션 | 통합 경계 |
-| --- | --- |
-| [OpenVisionLab](https://github.com/Noah8218/OpenVisionLab) | 도구·레이어·Pipeline·결과 표시 흐름을 다루는 2D 워크벤치. |
-| [OpenVisionLab 3D Studio](https://github.com/Noah8218/OpenVisionLab-3D-Studio) | 고정된 SDK 패키지와 명시적 어댑터를 사용하는 3D 워크벤치. |
+[SDK 참조](docs/sdk-reference.md) · [문서 색인](docs/README.md) · [2.9.1에서 3.0으로 이전](docs/MIGRATING_LIB_2_9_1_TO_OPENVISIONLAB_3_0.md)
 
-각 애플리케이션은 패키지 버전과 통합 코드를 별도로 선택합니다.
-SDK 체크아웃의 변경이 연계 애플리케이션을 자동 업데이트하지 않습니다.
+- [캘리퍼 품질 설정](src/OpenVisionLab.Vision2D/README.md#rotated-caliper-line-and-circle)과 [파이프라인 예제](samples/OpenVisionLab.FirstInspection/caliper-quality.pipeline.xml). 선을 찾았어도 품질 기준을 벗어날 수 있습니다. 품질 평가를 끄면 `NotEvaluated`를 반환합니다.
+- [매칭과 물체 후보](docs/OBJECT_CANDIDATE_CONTRACT.md), [에지 매칭](docs/EDGE_BASED_UNIQUE_MATCH_V1.md), [Auto MPoint](docs/AUTO_MPOINT_V1.md). [자세 탐색 설정](src/OpenVisionLab.Vision2D/OpenCV/Tool/MatchingPoseGrid.cs)에서 활성 각도·배율 조합의 탐색 상한은 10,000개입니다.
+- 번들 네이티브 런타임에서 `SiftTool`은 ORB 검출기를 사용합니다. 검출기와 실행 방식은 [2D 패키지 안내](src/OpenVisionLab.Vision2D/README.md)에서 확인할 수 있습니다.
+- [OpenVisionLab](https://github.com/Noah8218/OpenVisionLab)은 2D 워크벤치이고 [OpenVisionLab 3D Studio](https://github.com/Noah8218/OpenVisionLab-3D-Studio)는 3D 워크벤치입니다. 두 프로그램은 각자 사용할 SDK 버전을 지정합니다.
 
 ## 라이선스와 재배포
 
-OpenVisionLab이 작성한 부분은 [MIT License](LICENSE)를 따르며
-[NOTICE](NOTICE)에 따라 필요한 저작권·기여 고지를 보존해야 합니다.
-
-**Core에 번들된 OpenCvSharp/OpenCV 바이너리의 상업적 재배포는 최종 고지 묶음,
-Intel 고지 조건과 배포 절차에 대한 배포·법무 책임자의 승인 전까지 차단 상태입니다.**
-[Core 고지](src/OpenVisionLab.Core/ThirdParty/NOTICE.md),
-[바이너리 출처 명세](src/OpenVisionLab.Core/ThirdParty/provenance.json),
-[승인 점검표](docs/THIRD_PARTY_REDISTRIBUTION_CLEARANCE_CHECKLIST.md)가 정확한 범위를 정합니다.
-MIT 표기나 기술적 출처 검사는 해당 승인을 대신하지 않습니다.
+OpenVisionLab이 작성한 코드는 [MIT 라이선스](LICENSE)를 따릅니다. 재배포 시 [NOTICE](NOTICE)의 저작권·기여자 표기를 유지하세요. Core에 포함된 OpenCvSharp/OpenCV 바이너리를 상업적으로 재배포하려면 최종 고지, Intel 조건, 배포 방식에 대해 프로젝트 배포 또는 법무 책임자의 승인이 필요합니다. 현재 이 승인은 대기 중입니다. [Core 고지](src/OpenVisionLab.Core/ThirdParty/NOTICE.md) · [바이너리 출처](src/OpenVisionLab.Core/ThirdParty/provenance.json) · [승인 점검표](docs/THIRD_PARTY_REDISTRIBUTION_CLEARANCE_CHECKLIST.md)
