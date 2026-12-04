@@ -8,7 +8,7 @@ namespace OpenVisionLab.Vision2D.Property
     public enum CaliperSelection { Strongest, First, Last }
 
     /// <summary>Explicit pixel sampling and optional quality gates. Angles increase clockwise in x-right/y-down input pixels.</summary>
-    /// <remarks>No implicit preprocessing or physical-unit conversion. Profiles use unsmoothed adjacent intensity differences.</remarks>
+    /// <remarks>No implicit preprocessing or physical-unit conversion. By default the profile response is the difference between adjacent intensity samples.</remarks>
     public sealed class RotatedCaliperToolProperty : OpenCvToolPropertyBase
     {
         public RotatedCaliperToolProperty() : base("Rotated caliper") { }
@@ -36,7 +36,13 @@ namespace OpenVisionLab.Vision2D.Property
         public double MinimumProfileCoverage { get; set; } = 1;
         public CaliperPolarity Polarity { get; set; } = CaliperPolarity.Either;
         public CaliperSelection Selection { get; set; } = CaliperSelection.Strongest;
+        /// <summary>Number of observed scan-profile bins averaged on each side of an edge. The default of 1 compares adjacent bins.</summary>
+        /// <remarks>Each response requires two complete flanks. Subpixel refinement also needs both neighboring responses, so ScanSampleCount must be at least 2N+2 for a flank of N bins.</remarks>
+        public int ContrastWindowSamples { get; set; } = 1;
+        /// <summary>Minimum polarity-adjusted difference between flank mean intensities in gray levels.</summary>
         public double MinimumContrast { get; set; } = 5;
+        /// <summary>Optional multiplier for the station's signed-contrast MAD (scaled by 1.4826). Zero uses only MinimumContrast.</summary>
+        public double ContrastNoiseMultiplier { get; set; }
         public double TieEpsilon { get; set; } = 1e-9;
         public double ConditioningEpsilon { get; set; } = 1e-12;
         /// <summary>Opt-in bounded removal of one worst residual per iteration; exact residual ties use station ID.</summary>

@@ -12,6 +12,10 @@ namespace OpenVisionLab.Vision2D.Blob
         public int Index { get; set; } = 0;
         public double Area { get; set; } = 0.0D;
         public double Angle { get; set; } = 0.0D;
+        /// <summary>Foreground pixel count divided by the axis-aligned bounding box area. Null when not measured.</summary>
+        public double? FillFraction { get; set; }
+        /// <summary>Pixel-center covariance eccentricity. Null if the component has no spatial variance or was not measured.</summary>
+        public double? Eccentricity { get; set; }
         public Point2d Center { get; set; } = new Point2d();
         public Rectangle Bounding { get; set; } = new Rectangle();
 

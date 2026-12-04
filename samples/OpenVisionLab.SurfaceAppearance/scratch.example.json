@@ -1,0 +1,8 @@
+{
+  "flankDistancePx": 4,
+  "axialSupportPx": 2,
+  "directionCount": 12,
+  "minimumContrastGray8": 20,
+  "minimumLengthPx": 8,
+  "minimumAspect": 3
+}

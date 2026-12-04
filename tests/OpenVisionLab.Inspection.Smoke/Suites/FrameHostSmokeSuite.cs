@@ -68,17 +68,24 @@ namespace OpenVisionLab.Inspection.Smoke
         private static void TestCancellationCallbacks()
         {
             using ManualResetEventSlim inspecting = new ManualResetEventSlim(), callback = new ManualResetEventSlim(), release = new ManualResetEventSlim();
+            using ManualResetEventSlim producerStopped = new ManualResetEventSlim();
             int notifications = 0, producers = 0;
             FrameSession session = new FrameSession("cam", 2, 100, (frame, token) =>
             {
                 using CancellationTokenRegistration registration = token.Register(() => { Interlocked.Increment(ref notifications); callback.Set(); release.Wait(); });
-                inspecting.Set(); token.WaitHandle.WaitOne(); return Passed(frame, token);
+                // Cancellation signals the token handle before invoking registered callbacks.
+                // Keep this registration alive until the test has observed both bounded stops.
+                inspecting.Set(); release.Wait(CancellationToken.None); return Passed(frame, token);
             });
             session.UpdateSettings(Settings()); session.Connect(); session.Start(FrameRunMode.Continuous);
             Require(session.TryTrigger("shot", out FrameTicket ticket, out _) && session.Receive(ticket, new byte[8], "frame", 0, 0, "clock"), "Accept controlled inspection.");
             try
             {
                 Require(inspecting.Wait(5000), "Inspection must register callback.");
+                // Establish the producer's acknowledgement before measuring the cancellation owner.
+                // A short Stop can otherwise expire during producer scheduling, before Cancel is requested.
+                session.Stop(TimeSpan.Zero, () => { Interlocked.Increment(ref producers); producerStopped.Set(); });
+                Require(producerStopped.Wait(5000), "Producer must acknowledge stop before the callback deadline check.");
                 System.Diagnostics.Stopwatch elapsed = System.Diagnostics.Stopwatch.StartNew();
                 Task<FrameStopResult> first = Task.Run(() => session.Stop(TimeSpan.FromMilliseconds(250), () => Interlocked.Increment(ref producers)));
                 Require(callback.Wait(5000), "Cancellation callback must enter barrier.");
@@ -313,6 +320,12 @@ namespace OpenVisionLab.Inspection.Smoke
             byte[] rgba = result.Frame.CreatePreviewRgba();
             Require(rgba.Length == 24 && rgba[0] == 1 && rgba[1] == 1 && rgba[2] == 1 && rgba[3] == 255, "Preview must independently expand gray and alpha.");
             Require(session.Stop(TimeSpan.FromSeconds(5)).Complete, "Stop must release worker.");
+
+            session.UpdateSettings(new FrameSettings("scaled", 3, 2, 4, FramePixelFormat.Gray8, .5, 1, 3, 77));
+            session.Start(FrameRunMode.Continuous);
+            var mapped = Single(session, new byte[] { 1, 2, 3, 99, 4, 5, 6, 98 });
+            Require(mapped.Frame.CreateGray8().SequenceEqual(new byte[] { 2, 2, 77, 3, 4, 4 }), "Gray8 must retain scale, offset and sentinel conversion.");
+            Require(session.Stop(TimeSpan.FromSeconds(5)).Complete, "Scaled gray session must stop.");
 
             FrameSettings word = new FrameSettings("word", 3, 1, 6, FramePixelFormat.Gray16LittleEndian, 0.5, 1, 65535, 7);
             FrameSession wordSession = new FrameSession("cam", 2, 100, Passed);

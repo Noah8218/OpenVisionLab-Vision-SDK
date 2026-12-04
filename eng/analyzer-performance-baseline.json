@@ -5,23 +5,23 @@
   "contract": "Reviewed performance diagnostics after deterministic allocation cleanup",
   "expectedWarningsByCode": {
     "CA1805": 69,
-    "CA1822": 66,
+    "CA1822": 71,
     "CA1825": 0,
     "CA1843": 0,
     "CA1859": 3,
-    "CA1861": 101,
+    "CA1861": 142,
     "CA1869": 2
   },
   "reviewedClassification": {
-    "retainedTotal": 241,
+    "retainedTotal": 287,
     "decisionGroups": {
       "explicit-default": 69,
-      "public-instance-contract": 60,
+      "public-instance-contract": 65,
       "unmeasured-private-static": 6,
       "concrete-type-coupling": 3,
-      "one-shot-mutable-array": 100,
+      "one-shot-mutable-array": 140,
       "one-shot-json-options": 2,
-      "one-shot-catalog-array": 1
+      "one-shot-catalog-array": 2
     }
   },
   "ruleDecisions": [
@@ -33,7 +33,7 @@
     {
       "code": "CA1822",
       "decision": "retain",
-      "rationale": "Sixty public instance contracts and six private candidates are retained. The two added typed Tools retain their published instance Execute contract; making them static would break the verified public API. The existing least-squares instance review follows the token overload that now owns the implementation, while its original overload remains a forwarding instance entry point. Three stateful 3D Execute methods continue to read computeSession and are not static candidates."
+      "rationale": "The exact public Tool methods preserve instance-call compatibility, including line profile sampling, the overflow-safe regional mean, step height and bead profiles. Static conversion would change the supported calling convention. Existing private candidates have no measured benefit from a change."
     },
     {
       "code": "CA1825",
@@ -53,7 +53,7 @@
     {
       "code": "CA1861",
       "decision": "retain",
-      "rationale": "One hundred exact sites allocate independently owned smoke/benchmark inputs or expected values. The QR alias array is constructed once by the static catalog initializer. Sharing test buffers or adding another catalog field provides no production reuse benefit."
+      "rationale": "The smoke and benchmark arrays supply isolated fixture inputs and expected observations. The QR and gray-region-statistics alias arrays are constructed once by the static catalog initializer. These sites perform no repeated allocations in the inspection loop."
     },
     {
       "code": "CA1869",
@@ -563,6 +563,21 @@
       "source": "src/OpenVisionLab.Vision3D/FeatureExtraction/GridAndStatistics/HeightGridStatisticsTools.cs"
     },
     {
+      "identity": "CA1822|src/OpenVisionLab.Vision3D/FeatureExtraction/GridAndStatistics/HeightMapLineProfileTool.cs|OpenVisionLab.Vision3D.FeatureExtraction.HeightMapLineProfileTool|Execute|public HeightMapLineProfileResult Execute(HeightMap3D source, double startX, double startY, double endX, double endY,|occurrence=1",
+      "decisionGroup": "public-instance-contract",
+      "source": "src/OpenVisionLab.Vision3D/FeatureExtraction/GridAndStatistics/HeightMapLineProfileTool.cs"
+    },
+    {
+      "identity": "CA1822|src/OpenVisionLab.Vision3D/FeatureExtraction/GridAndStatistics/HeightMapLineProfileTool.cs|OpenVisionLab.Vision3D.FeatureExtraction.HeightMapLineProfileTool|Sample|public HeightMapProfileSample Sample(HeightMap3D source, double x, double y, CancellationToken cancellationToken = default(CancellationToken))|occurrence=1",
+      "decisionGroup": "public-instance-contract",
+      "source": "src/OpenVisionLab.Vision3D/FeatureExtraction/GridAndStatistics/HeightMapLineProfileTool.cs"
+    },
+    {
+      "identity": "CA1822|src/OpenVisionLab.Vision3D/FeatureExtraction/GridAndStatistics/HeightMapRegionStatisticsTool.cs|OpenVisionLab.Vision3D.FeatureExtraction.HeightMapRegionStatisticsTool|ExecuteForMean|public HeightMapRegionStatisticsResult ExecuteForMean(|occurrence=1",
+      "decisionGroup": "public-instance-contract",
+      "source": "src/OpenVisionLab.Vision3D/FeatureExtraction/GridAndStatistics/HeightMapRegionStatisticsTool.cs"
+    },
+    {
       "identity": "CA1822|src/OpenVisionLab.Vision3D/FeatureExtraction/GridAndStatistics/HeightMapRegionStatisticsTool.cs|OpenVisionLab.Vision3D.FeatureExtraction.HeightMapRegionStatisticsTool|Execute|public HeightMapRegionStatisticsResult Execute(|occurrence=1",
       "decisionGroup": "public-instance-contract",
       "source": "src/OpenVisionLab.Vision3D/FeatureExtraction/GridAndStatistics/HeightMapRegionStatisticsTool.cs"
@@ -636,6 +651,16 @@
       "identity": "CA1822|src/OpenVisionLab.Vision3D/FeatureExtraction/Metrology/HeightDeviationInspectionTool.cs|OpenVisionLab.Vision3D.FeatureExtraction.HeightDeviationInspectionTool|Execute|public HeightDeviationInspectionResult Execute(|occurrence=1",
       "decisionGroup": "public-instance-contract",
       "source": "src/OpenVisionLab.Vision3D/FeatureExtraction/Metrology/HeightDeviationInspectionTool.cs"
+    },
+    {
+      "identity": "CA1822|src/OpenVisionLab.Vision3D/FeatureExtraction/Metrology/HeightMapBeadProfileTool.cs|OpenVisionLab.Vision3D.FeatureExtraction.HeightMapBeadProfileTool|Execute|public HeightMapBeadProfileResult Execute(HeightMap3D source, double startX, double startY, double endX, double endY,|occurrence=1",
+      "decisionGroup": "public-instance-contract",
+      "source": "src/OpenVisionLab.Vision3D/FeatureExtraction/Metrology/HeightMapBeadProfileTool.cs"
+    },
+    {
+      "identity": "CA1822|src/OpenVisionLab.Vision3D/FeatureExtraction/Metrology/HeightMapStepHeightTool.cs|OpenVisionLab.Vision3D.FeatureExtraction.HeightMapStepHeightTool|Execute|public HeightMapStepHeightResult Execute(HeightMap3D source, HeightMapRoi referenceRoi, HeightMapRoi measurementRoi,|occurrence=1",
+      "decisionGroup": "public-instance-contract",
+      "source": "src/OpenVisionLab.Vision3D/FeatureExtraction/Metrology/HeightMapStepHeightTool.cs"
     },
     {
       "identity": "CA1822|src/OpenVisionLab.Vision3D/FeatureExtraction/Registration/AffinePointCloudApplyTool.cs|OpenVisionLab.Vision3D.FeatureExtraction.AffinePointCloudApplyTool|Execute|public AffinePointCloudApplyResult Execute(|occurrence=1",
@@ -753,9 +778,114 @@
       "source": "tests/OpenVisionLab.Vision3D.Benchmark/Program.cs"
     },
     {
+      "identity": "CA1861|src/OpenVisionLab.Vision2D/OpenCV/Pipeline/VisionPipelineBuiltInDescriptors.cs|OpenVisionLab.Vision2D.Pipeline.VisionPipelineBuiltInDescriptors|CreateGrayRegionStatisticsDescriptor|new[] { \"GrayRegionStatisticsTool\" }, new[]|occurrence=1",
+      "decisionGroup": "one-shot-catalog-array",
+      "source": "src/OpenVisionLab.Vision2D/OpenCV/Pipeline/VisionPipelineBuiltInDescriptors.cs"
+    },
+    {
       "identity": "CA1861|src/OpenVisionLab.Vision2D/OpenCV/Pipeline/VisionPipelineBuiltInDescriptors.cs|OpenVisionLab.Vision2D.Pipeline.VisionPipelineBuiltInDescriptors|CreateQrCodeDescriptor|return Tool(\"qrcode\", typeof(QrCodeTool), typeof(QrCodeToolProperty), new[] { \"QrCodeTool\" }, new[]|occurrence=1",
       "decisionGroup": "one-shot-catalog-array",
       "source": "src/OpenVisionLab.Vision2D/OpenCV/Pipeline/VisionPipelineBuiltInDescriptors.cs"
+    },
+    {
+      "identity": "CA1861|tests/OpenVisionLab.Inspection.Smoke/Suites/AnnularGrayProfileSmokeSuite.cs|OpenVisionLab.Inspection.Smoke.AnnularGrayProfileSmokeSuite|TestAffineBasis|var huge = AnnularGrayProfile.SampleAffine(m,center,new Point2d(1.6e308,0),new Point2d(1.6e308,1.6e308),new[]{1e-307},8);|occurrence=1",
+      "decisionGroup": "one-shot-mutable-array",
+      "source": "tests/OpenVisionLab.Inspection.Smoke/Suites/AnnularGrayProfileSmokeSuite.cs"
+    },
+    {
+      "identity": "CA1861|tests/OpenVisionLab.Inspection.Smoke/Suites/AnnularGrayProfileSmokeSuite.cs|OpenVisionLab.Inspection.Smoke.AnnularGrayProfileSmokeSuite|TestCoverage|partial.ObservedDirectionsPerRadius.SequenceEqual(new[]{4,3,3}),\"Missing footprint counts are wrong.\");|occurrence=1",
+      "decisionGroup": "one-shot-mutable-array",
+      "source": "tests/OpenVisionLab.Inspection.Smoke/Suites/AnnularGrayProfileSmokeSuite.cs"
+    },
+    {
+      "identity": "CA1861|tests/OpenVisionLab.Inspection.Smoke/Suites/AnnularGrayProfileSmokeSuite.cs|OpenVisionLab.Inspection.Smoke.AnnularGrayProfileSmokeSuite|TestCoverage|partial.ObservedRadiiPerDirection.SequenceEqual(new[]{3,3,1,3}) &&|occurrence=1",
+      "decisionGroup": "one-shot-mutable-array",
+      "source": "tests/OpenVisionLab.Inspection.Smoke/Suites/AnnularGrayProfileSmokeSuite.cs"
+    },
+    {
+      "identity": "CA1861|tests/OpenVisionLab.Inspection.Smoke/Suites/AnnularGrayProfileSmokeSuite.cs|OpenVisionLab.Inspection.Smoke.AnnularGrayProfileSmokeSuite|TestEnvelopeExtrema|var e=AnnularCenterEnvelope.Evaluate(image,c,x,y,new[]{0d},4,half);|occurrence=1",
+      "decisionGroup": "one-shot-mutable-array",
+      "source": "tests/OpenVisionLab.Inspection.Smoke/Suites/AnnularGrayProfileSmokeSuite.cs"
+    },
+    {
+      "identity": "CA1861|tests/OpenVisionLab.Inspection.Smoke/Suites/AnnularGrayProfileSmokeSuite.cs|OpenVisionLab.Inspection.Smoke.AnnularGrayProfileSmokeSuite|TestEnvelopeExtrema|var pair=AnnularCenterEnvelope.Evaluate(image,c,x,y,new[]{0d,1d},4,half);|occurrence=1",
+      "decisionGroup": "one-shot-mutable-array",
+      "source": "tests/OpenVisionLab.Inspection.Smoke/Suites/AnnularGrayProfileSmokeSuite.cs"
+    },
+    {
+      "identity": "CA1861|tests/OpenVisionLab.Inspection.Smoke/Suites/AnnularGrayProfileSmokeSuite.cs|OpenVisionLab.Inspection.Smoke.AnnularGrayProfileSmokeSuite|TestEnvelopeSupport|partial.FullySupportedRadii.SequenceEqual(new[]{2,2,1,2}),\"Partially clipped translation supplied an angular bound.\");|occurrence=1",
+      "decisionGroup": "one-shot-mutable-array",
+      "source": "tests/OpenVisionLab.Inspection.Smoke/Suites/AnnularGrayProfileSmokeSuite.cs"
+    },
+    {
+      "identity": "CA1861|tests/OpenVisionLab.Inspection.Smoke/Suites/AnnularGrayProfileSmokeSuite.cs|OpenVisionLab.Inspection.Smoke.AnnularGrayProfileSmokeSuite|TestEnvelopeSupport|RequireThrows<ArgumentOutOfRangeException>(()=>AnnularCenterEnvelope.Evaluate(m,c,ex,ey,new[]{1d},4,new Point2d(double.NaN,1)));|occurrence=1",
+      "decisionGroup": "one-shot-mutable-array",
+      "source": "tests/OpenVisionLab.Inspection.Smoke/Suites/AnnularGrayProfileSmokeSuite.cs"
+    },
+    {
+      "identity": "CA1861|tests/OpenVisionLab.Inspection.Smoke/Suites/AnnularGrayProfileSmokeSuite.cs|OpenVisionLab.Inspection.Smoke.AnnularGrayProfileSmokeSuite|TestEnvelopeSupport|RequireThrows<OperationCanceledException>(()=>AnnularCenterEnvelope.Evaluate(m,c,ex,ey,new[]{1d},4,half,0,new CancellationToken(true)));|occurrence=1",
+      "decisionGroup": "one-shot-mutable-array",
+      "source": "tests/OpenVisionLab.Inspection.Smoke/Suites/AnnularGrayProfileSmokeSuite.cs"
+    },
+    {
+      "identity": "CA1861|tests/OpenVisionLab.Inspection.Smoke/Suites/AnnularGrayProfileSmokeSuite.cs|OpenVisionLab.Inspection.Smoke.AnnularGrayProfileSmokeSuite|TestEnvelopeSupport|var e=AnnularCenterEnvelope.Evaluate(m,c,ex,ey,new[]{2d,5d},7,half,-35);|occurrence=1",
+      "decisionGroup": "one-shot-mutable-array",
+      "source": "tests/OpenVisionLab.Inspection.Smoke/Suites/AnnularGrayProfileSmokeSuite.cs"
+    },
+    {
+      "identity": "CA1861|tests/OpenVisionLab.Inspection.Smoke/Suites/AnnularGrayProfileSmokeSuite.cs|OpenVisionLab.Inspection.Smoke.AnnularGrayProfileSmokeSuite|TestEnvelopeSupport|var partial=AnnularCenterEnvelope.Evaluate(m,new Point2d(2,10),ux,uy,new[]{0d,2d},4,new Point2d(.1,0));|occurrence=1",
+      "decisionGroup": "one-shot-mutable-array",
+      "source": "tests/OpenVisionLab.Inspection.Smoke/Suites/AnnularGrayProfileSmokeSuite.cs"
+    },
+    {
+      "identity": "CA1861|tests/OpenVisionLab.Inspection.Smoke/Suites/AnnularGrayProfileSmokeSuite.cs|OpenVisionLab.Inspection.Smoke.AnnularGrayProfileSmokeSuite|TestEnvelopeSupport|var zero=AnnularCenterEnvelope.Evaluate(m,c,ex,ey,new[]{1d},4,default);|occurrence=1",
+      "decisionGroup": "one-shot-mutable-array",
+      "source": "tests/OpenVisionLab.Inspection.Smoke/Suites/AnnularGrayProfileSmokeSuite.cs"
+    },
+    {
+      "identity": "CA1861|tests/OpenVisionLab.Inspection.Smoke/Suites/CaliperPairGeometrySmokeSuite.cs|OpenVisionLab.Inspection.Smoke.CaliperPairGeometrySmokeSuite|Line|return new CaliperMeasurementEvidence(new Size(width, 96), CaliperShape.Line, stations, new[] { 1, 2 }, new[] { 0, 3 },|occurrence=1",
+      "decisionGroup": "one-shot-mutable-array",
+      "source": "tests/OpenVisionLab.Inspection.Smoke/Suites/CaliperPairGeometrySmokeSuite.cs"
+    },
+    {
+      "identity": "CA1861|tests/OpenVisionLab.Inspection.Smoke/Suites/CaliperPairGeometrySmokeSuite.cs|OpenVisionLab.Inspection.Smoke.CaliperPairGeometrySmokeSuite|Line|return new CaliperMeasurementEvidence(new Size(width, 96), CaliperShape.Line, stations, new[] { 1, 2 }, new[] { 0, 3 },|occurrence=2",
+      "decisionGroup": "one-shot-mutable-array",
+      "source": "tests/OpenVisionLab.Inspection.Smoke/Suites/CaliperPairGeometrySmokeSuite.cs"
+    },
+    {
+      "identity": "CA1861|tests/OpenVisionLab.Inspection.Smoke/Suites/CaliperSmokeSuite.cs|OpenVisionLab.Inspection.Smoke.CaliperSmokeSuite|TestCapturedProfiles|Require(saved.CandidateResponseIndices.SequenceEqual(new[] { 5, 14 }) && station.RawPeakPosition == 14.5,|occurrence=1",
+      "decisionGroup": "one-shot-mutable-array",
+      "source": "tests/OpenVisionLab.Inspection.Smoke/Suites/CaliperSmokeSuite.cs"
+    },
+    {
+      "identity": "CA1861|tests/OpenVisionLab.Inspection.Smoke/Suites/CaliperSmokeSuite.cs|OpenVisionLab.Inspection.Smoke.CaliperSmokeSuite|TestLocalCandidates|profile.CandidateResponseIndices.SequenceEqual(new[]{0,4,11,16,17}),\"Global tie or raw schedule changed.\");|occurrence=1",
+      "decisionGroup": "one-shot-mutable-array",
+      "source": "tests/OpenVisionLab.Inspection.Smoke/Suites/CaliperSmokeSuite.cs"
+    },
+    {
+      "identity": "CA1861|tests/OpenVisionLab.Inspection.Smoke/Suites/CaliperSmokeSuite.cs|OpenVisionLab.Inspection.Smoke.CaliperSmokeSuite|TestLocalSectionSupport|var second = SectionEdge(new Point2d(60, 50), direction, used: new[] { 0, 3 });|occurrence=1",
+      "decisionGroup": "one-shot-mutable-array",
+      "source": "tests/OpenVisionLab.Inspection.Smoke/Suites/CaliperSmokeSuite.cs"
+    },
+    {
+      "identity": "CA1861|tests/OpenVisionLab.Inspection.Smoke/Suites/CaliperSmokeSuite.cs|OpenVisionLab.Inspection.Smoke.CaliperSmokeSuite|TestSectionWidthRejection|var trimmed = SectionEdge(rightCenter, direction, used: new[] { 1, 2 });|occurrence=1",
+      "decisionGroup": "one-shot-mutable-array",
+      "source": "tests/OpenVisionLab.Inspection.Smoke/Suites/CaliperSmokeSuite.cs"
+    },
+    {
+      "identity": "CA1861|tests/OpenVisionLab.Inspection.Smoke/Suites/CircularProfileAlignmentSmokeSuite.cs|OpenVisionLab.Inspection.Smoke.CircularProfileAlignmentSmokeSuite|TestResidualWindows|&& Enumerable.Range(0,8).Where(i => !partial.WindowRms[i].HasValue).SequenceEqual(new[] {2,3,4}),|occurrence=1",
+      "decisionGroup": "one-shot-mutable-array",
+      "source": "tests/OpenVisionLab.Inspection.Smoke/Suites/CircularProfileAlignmentSmokeSuite.cs"
+    },
+    {
+      "identity": "CA1861|tests/OpenVisionLab.Inspection.Smoke/Suites/CircularProfileStabilitySmokeSuite.cs|OpenVisionLab.Inspection.Smoke.CircularProfileStabilitySmokeSuite|TestBroadPeak|Require(Possible(symmetric).SetEquals(new[]{0,3}) && symmetric.PossibleMaxima.Runs.Count(r=>r.Supported==true)==2,|occurrence=1",
+      "decisionGroup": "one-shot-mutable-array",
+      "source": "tests/OpenVisionLab.Inspection.Smoke/Suites/CircularProfileStabilitySmokeSuite.cs"
+    },
+    {
+      "identity": "CA1861|tests/OpenVisionLab.Inspection.Smoke/Suites/CircularProfileStabilitySmokeSuite.cs|OpenVisionLab.Inspection.Smoke.CircularProfileStabilitySmokeSuite|TestBroadPeak|Require(Possible(zero).SetEquals(new[]{0}),\"Zero-perturbation maximum is unique.\");|occurrence=1",
+      "decisionGroup": "one-shot-mutable-array",
+      "source": "tests/OpenVisionLab.Inspection.Smoke/Suites/CircularProfileStabilitySmokeSuite.cs"
     },
     {
       "identity": "CA1861|tests/OpenVisionLab.Inspection.Smoke/Suites/ComputeAccelerationSmokeSuite.cs|OpenVisionLab.Inspection.Smoke.ComputeAccelerationSmokeSuite|TestExecutionFailures|bool applied = session.TryScoreEdgeGrid(new[] { 1.0, -1.0, 0.0, 0.5, 1.0 }, new double[5], new[] { 0 }, new[] { 1.0 }, new[] { 0.0 }, new[] { -2.0 },|occurrence=1",
@@ -806,6 +936,41 @@
       "identity": "CA1861|tests/OpenVisionLab.Inspection.Smoke/Suites/CudaLocalOperationSmokeSuite.cs|OpenVisionLab.Inspection.Smoke.CudaLocalOperationSmokeSuite|Oracles|Require(local.OutlierIndices.SequenceEqual(new[] { 4 }) && double.IsNaN(local.Values[4]) && local.Values.Where((v, i) => i != 4).All(v => v == 1), \"Independent center-excluded local impulse oracle.\");|occurrence=1",
       "decisionGroup": "one-shot-mutable-array",
       "source": "tests/OpenVisionLab.Inspection.Smoke/Suites/CudaLocalOperationSmokeSuite.cs"
+    },
+    {
+      "identity": "CA1861|tests/OpenVisionLab.Inspection.Smoke/Suites/EdgeJointSupportSmokeSuite.cs|OpenVisionLab.Inspection.Smoke.EdgeJointSupportSmokeSuite|Coexistence|joint.Frames[1].SupportedPointCounts.SequenceEqual(new[] { 0, 1 }) && joint.Frames[2].AllRegionsSupported,|occurrence=1",
+      "decisionGroup": "one-shot-mutable-array",
+      "source": "tests/OpenVisionLab.Inspection.Smoke/Suites/EdgeJointSupportSmokeSuite.cs"
+    },
+    {
+      "identity": "CA1861|tests/OpenVisionLab.Inspection.Smoke/Suites/EdgeJointSupportSmokeSuite.cs|OpenVisionLab.Inspection.Smoke.EdgeJointSupportSmokeSuite|Coexistence|joint.NegativeJointFraction == 1 && joint.RegionPointCounts.SequenceEqual(new[] { 1, 1 }), \"Wrong joint denominator.\");|occurrence=1",
+      "decisionGroup": "one-shot-mutable-array",
+      "source": "tests/OpenVisionLab.Inspection.Smoke/Suites/EdgeJointSupportSmokeSuite.cs"
+    },
+    {
+      "identity": "CA1861|tests/OpenVisionLab.Inspection.Smoke/Suites/EdgeJointSupportSmokeSuite.cs|OpenVisionLab.Inspection.Smoke.EdgeJointSupportSmokeSuite|Coexistence|Require(joint.Frames[0].SupportedPointCounts.SequenceEqual(new[] { 1, 0 }) &&|occurrence=1",
+      "decisionGroup": "one-shot-mutable-array",
+      "source": "tests/OpenVisionLab.Inspection.Smoke/Suites/EdgeJointSupportSmokeSuite.cs"
+    },
+    {
+      "identity": "CA1861|tests/OpenVisionLab.Inspection.Smoke/Suites/EdgeJointSupportSmokeSuite.cs|OpenVisionLab.Inspection.Smoke.EdgeJointSupportSmokeSuite|Validation|Require(report.RegionPointCounts.SequenceEqual(new[] { 4, 1, 0 }) && report.Frames[0].SupportedPointCounts.SequenceEqual(new[] { 3, 1, 0 }) &&|occurrence=1",
+      "decisionGroup": "one-shot-mutable-array",
+      "source": "tests/OpenVisionLab.Inspection.Smoke/Suites/EdgeJointSupportSmokeSuite.cs"
+    },
+    {
+      "identity": "CA1861|tests/OpenVisionLab.Inspection.Smoke/Suites/EdgeJointSupportSmokeSuite.cs|OpenVisionLab.Inspection.Smoke.EdgeJointSupportSmokeSuite|Validation|Require(report.RegionPointCounts.SequenceEqual(new[] { 4, 1, 0 }) && report.Frames[0].SupportedPointCounts.SequenceEqual(new[] { 3, 1, 0 }) &&|occurrence=2",
+      "decisionGroup": "one-shot-mutable-array",
+      "source": "tests/OpenVisionLab.Inspection.Smoke/Suites/EdgeJointSupportSmokeSuite.cs"
+    },
+    {
+      "identity": "CA1861|tests/OpenVisionLab.Inspection.Smoke/Suites/FeatureRowInspectionSmokeSuite.cs|OpenVisionLab.Inspection.Smoke.FeatureRowInspectionSmokeSuite|TestDirectedAxis|Require(row.Observations.Select(o => o.Id).SequenceEqual(new[] { \"O\", \"B\", \"A\", \"C\" }) && c.PreviousInRowId == \"A\", \"Wrong ordering or association.\");|occurrence=1",
+      "decisionGroup": "one-shot-mutable-array",
+      "source": "tests/OpenVisionLab.Inspection.Smoke/Suites/FeatureRowInspectionSmokeSuite.cs"
+    },
+    {
+      "identity": "CA1861|tests/OpenVisionLab.Inspection.Smoke/Suites/FeatureRowInspectionSmokeSuite.cs|OpenVisionLab.Inspection.Smoke.FeatureRowInspectionSmokeSuite|TestFailures|Invalid(() => FeatureRowInspection.Measure(one, origin, axis, 1, new[] { 0d, 0d }));|occurrence=1",
+      "decisionGroup": "one-shot-mutable-array",
+      "source": "tests/OpenVisionLab.Inspection.Smoke/Suites/FeatureRowInspectionSmokeSuite.cs"
     },
     {
       "identity": "CA1861|tests/OpenVisionLab.Inspection.Smoke/Suites/HeightMapAndGeometrySmokeSuite.cs|OpenVisionLab.Inspection.Smoke.HeightMapAndGeometrySmokeSuite|TestDatumPlaneMixedUnits|new[] { 1.0, 1.0, 1.0, 1.0 },|occurrence=1",
@@ -908,6 +1073,31 @@
       "source": "tests/OpenVisionLab.Inspection.Smoke/Suites/HeightMapAndGeometrySmokeSuite.cs"
     },
     {
+      "identity": "CA1861|tests/OpenVisionLab.Inspection.Smoke/Suites/HeightMapLineProfileSmokeSuite.cs|OpenVisionLab.Inspection.Smoke.HeightMapLineProfileSmokeSuite|MissingIntervals|partial.SupportedSegments.SequenceEqual(new[] { true, false, false, true }) && partial.Crossings.Count == 2 &&|occurrence=1",
+      "decisionGroup": "one-shot-mutable-array",
+      "source": "tests/OpenVisionLab.Inspection.Smoke/Suites/HeightMapLineProfileSmokeSuite.cs"
+    },
+    {
+      "identity": "CA1861|tests/OpenVisionLab.Inspection.Smoke/Suites/HeightMapLineProfileSmokeSuite.cs|OpenVisionLab.Inspection.Smoke.HeightMapLineProfileSmokeSuite|SlopedLine|r.Samples.Select(s => s.Distance).SequenceEqual(new[] { 0D, 2.5, 5D }), \"Uniform endpoint-inclusive directed stations.\");|occurrence=1",
+      "decisionGroup": "one-shot-mutable-array",
+      "source": "tests/OpenVisionLab.Inspection.Smoke/Suites/HeightMapLineProfileSmokeSuite.cs"
+    },
+    {
+      "identity": "CA1861|tests/OpenVisionLab.Inspection.Smoke/Suites/HeightMapStepHeightSmokeSuite.cs|OpenVisionLab.Inspection.Smoke.HeightMapStepHeightSmokeSuite|OverflowingSum|var mask = new HeightGridMask(1, 8, new[] { true, true, true, true, true, true, true, false });|occurrence=1",
+      "decisionGroup": "one-shot-mutable-array",
+      "source": "tests/OpenVisionLab.Inspection.Smoke/Suites/HeightMapStepHeightSmokeSuite.cs"
+    },
+    {
+      "identity": "CA1861|tests/OpenVisionLab.Inspection.Smoke/Suites/HeightMapStepHeightSmokeSuite.cs|OpenVisionLab.Inspection.Smoke.HeightMapStepHeightSmokeSuite|OverflowingSum|var plateau = tool.ExecuteForMean(1, 2, new[] { 1e308, 1.2e308 }, whole);|occurrence=1",
+      "decisionGroup": "one-shot-mutable-array",
+      "source": "tests/OpenVisionLab.Inspection.Smoke/Suites/HeightMapStepHeightSmokeSuite.cs"
+    },
+    {
+      "identity": "CA1861|tests/OpenVisionLab.Inspection.Smoke/Suites/IntensityBandLocationSmokeSuite.cs|OpenVisionLab.Inspection.Smoke.IntensityBandLocationSmokeSuite|TestCrossings|var shifted = Dark(new[] { 160.0 }.Concat(p).ToArray()).Selected;|occurrence=1",
+      "decisionGroup": "one-shot-mutable-array",
+      "source": "tests/OpenVisionLab.Inspection.Smoke/Suites/IntensityBandLocationSmokeSuite.cs"
+    },
+    {
       "identity": "CA1861|tests/OpenVisionLab.Inspection.Smoke/Suites/MetrologyContractSmokeSuite.cs|OpenVisionLab.Inspection.Smoke.MetrologyContractSmokeSuite|TestDeclaredUnits|HeightMap3D micrometers = new HeightMap3D(1, 1, 0, 0, 1, 1, new[] { 1000.0 }, \"um\", \"synthetic-fixture\", \"synthetic-um\");|occurrence=1",
       "decisionGroup": "one-shot-mutable-array",
       "source": "tests/OpenVisionLab.Inspection.Smoke/Suites/MetrologyContractSmokeSuite.cs"
@@ -926,6 +1116,46 @@
       "identity": "CA1861|tests/OpenVisionLab.Inspection.Smoke/Suites/QrCodeSmokeSuite.cs|OpenVisionLab.Inspection.Smoke.QrCodeSmokeSuite|TestSettings|Require(descriptor.Parameters.Select(value => value.Name).SequenceEqual(new[] { \"NAME\", \"USE_ROI\", \"CvROI\", \"ExpectedCodeCount\" }) && descriptor.Artifacts.Count == 0, \"QR metadata exposed unsupported settings or artifacts.\");|occurrence=1",
       "decisionGroup": "one-shot-mutable-array",
       "source": "tests/OpenVisionLab.Inspection.Smoke/Suites/QrCodeSmokeSuite.cs"
+    },
+    {
+      "identity": "CA1861|tests/OpenVisionLab.Inspection.Smoke/Suites/RadialEdgeTrackSmokeSuite.cs|OpenVisionLab.Inspection.Smoke.RadialEdgeTrackSmokeSuite|TestArcLimits|Require(CaliperArcInfluence.Evaluate(Fit(\"Blank\"),new[]{0d},55).Arcs[0].Reason==\"NoBaselineCircle\",\"Missing original fit produced a displacement.\");|occurrence=1",
+      "decisionGroup": "one-shot-mutable-array",
+      "source": "tests/OpenVisionLab.Inspection.Smoke/Suites/RadialEdgeTrackSmokeSuite.cs"
+    },
+    {
+      "identity": "CA1861|tests/OpenVisionLab.Inspection.Smoke/Suites/RadialEdgeTrackSmokeSuite.cs|OpenVisionLab.Inspection.Smoke.RadialEdgeTrackSmokeSuite|TestArcLimits|Require(CaliperArcInfluence.Evaluate(partial,new[]{0d},360).Arcs[0].Reason==\"InsufficientRetainedPoints\",\"Empty remainder fabricated geometry.\");|occurrence=1",
+      "decisionGroup": "one-shot-mutable-array",
+      "source": "tests/OpenVisionLab.Inspection.Smoke/Suites/RadialEdgeTrackSmokeSuite.cs"
+    },
+    {
+      "identity": "CA1861|tests/OpenVisionLab.Inspection.Smoke/Suites/RadialEdgeTrackSmokeSuite.cs|OpenVisionLab.Inspection.Smoke.RadialEdgeTrackSmokeSuite|TestArcLimits|Require(CaliperArcInfluence.Evaluate(partial,new[]{95d},55).Arcs[0].Reason==\"Refit\",\"Retry lost input evidence.\");|occurrence=1",
+      "decisionGroup": "one-shot-mutable-array",
+      "source": "tests/OpenVisionLab.Inspection.Smoke/Suites/RadialEdgeTrackSmokeSuite.cs"
+    },
+    {
+      "identity": "CA1861|tests/OpenVisionLab.Inspection.Smoke/Suites/RadialEdgeTrackSmokeSuite.cs|OpenVisionLab.Inspection.Smoke.RadialEdgeTrackSmokeSuite|TestArcLimits|RequireThrows<ArgumentOutOfRangeException>(()=>CaliperArcInfluence.Evaluate(partial,new[]{0d},0));|occurrence=1",
+      "decisionGroup": "one-shot-mutable-array",
+      "source": "tests/OpenVisionLab.Inspection.Smoke/Suites/RadialEdgeTrackSmokeSuite.cs"
+    },
+    {
+      "identity": "CA1861|tests/OpenVisionLab.Inspection.Smoke/Suites/RadialEdgeTrackSmokeSuite.cs|OpenVisionLab.Inspection.Smoke.RadialEdgeTrackSmokeSuite|TestArcLimits|RequireThrows<OperationCanceledException>(()=>CaliperArcInfluence.Evaluate(partial,new[]{0d},55,new CancellationToken(true)));|occurrence=1",
+      "decisionGroup": "one-shot-mutable-array",
+      "source": "tests/OpenVisionLab.Inspection.Smoke/Suites/RadialEdgeTrackSmokeSuite.cs"
+    },
+    {
+      "identity": "CA1861|tests/OpenVisionLab.Inspection.Smoke/Suites/RadialEdgeTrackSmokeSuite.cs|OpenVisionLab.Inspection.Smoke.RadialEdgeTrackSmokeSuite|TestArcLimits|var line=CaliperArcInfluence.Evaluate(conditioned,new[]{180d},335);|occurrence=1",
+      "decisionGroup": "one-shot-mutable-array",
+      "source": "tests/OpenVisionLab.Inspection.Smoke/Suites/RadialEdgeTrackSmokeSuite.cs"
+    },
+    {
+      "identity": "CA1861|tests/OpenVisionLab.Inspection.Smoke/Suites/RadialEdgeTrackSmokeSuite.cs|OpenVisionLab.Inspection.Smoke.RadialEdgeTrackSmokeSuite|TestRadiusConsensus|var breakpoint=RadialCandidateConsensus.Evaluate(new IReadOnlyList<double>[] {new[]{0d,2},new[]{2d}});|occurrence=1",
+      "decisionGroup": "one-shot-mutable-array",
+      "source": "tests/OpenVisionLab.Inspection.Smoke/Suites/RadialEdgeTrackSmokeSuite.cs"
+    },
+    {
+      "identity": "CA1861|tests/OpenVisionLab.Inspection.Smoke/Suites/RadialEdgeTrackSmokeSuite.cs|OpenVisionLab.Inspection.Smoke.RadialEdgeTrackSmokeSuite|TestRadiusLimits|Require(RadialCandidateConsensus.Evaluate(new IReadOnlyList<double>[] {new[]{0d},Array.Empty<double>()}).Radius==0,\"Valid zero-radius retry failed.\");|occurrence=1",
+      "decisionGroup": "one-shot-mutable-array",
+      "source": "tests/OpenVisionLab.Inspection.Smoke/Suites/RadialEdgeTrackSmokeSuite.cs"
     },
     {
       "identity": "CA1861|tests/OpenVisionLab.Inspection.Smoke/Suites/SdkOperationSmokeSuite.cs|OpenVisionLab.Inspection.Smoke.SdkOperationSmokeSuite|TestSharedNativeCancellation|Require(session.TryScoreEdgeGrid(new[] { 1.0, -1.0, 0.0, 0.5 }, new double[4], new[] { 0 }, new[] { 1.0 }, new[] { 0.0 }, new[] { -2.0 },|occurrence=1",

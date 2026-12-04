@@ -147,7 +147,8 @@ function Change-Xml($Entries, [scriptblock] $Change) {
 
 try {
     $sample = Join-Path $repository 'samples/OpenVisionLab.FirstInspection'
-    foreach ($name in @('Program.cs', 'HostOutcome.cs', 'FrameSession.cs', 'HostCommand.cs', 'HostOutputBundle.cs', 'SimilarityCalibration.cs', 'ReplayProfile.cs', 'CaliperFrameInspector.cs', 'OpenVisionLab.FirstInspection.csproj')) { Copy-Item -LiteralPath (Join-Path $sample $name) -Destination $consumer }
+    Get-ChildItem -LiteralPath $sample -File | Where-Object { $_.Extension -in @('.cs', '.csproj') } |
+        ForEach-Object { Copy-Item -LiteralPath $_.FullName -Destination $consumer }
     Assert-Case (-not (Select-String -LiteralPath (Join-Path $consumer 'OpenVisionLab.FirstInspection.csproj') -Pattern 'ProjectReference|Compile Include')) 'Consumer must use packages only.'
     $escapedFeed = [Security.SecurityElement]::Escape($feed)
     $config = Join-Path $consumer 'NuGet.Config'
@@ -191,6 +192,14 @@ try {
     $scene = Join-Path $root 'scene'
     $bundle = Join-Path $root 'inspection.zip'
     $help = Invoke-Sample 'help' @('--help') 0 'Help'
+    if ($help.PSObject.Properties['SlotUsage'] -and $help.SlotUsage) {
+        & (Join-Path $PSScriptRoot 'Test-FixturedSlotSample.ps1') -SampleAssembly $dll -OutputDirectory (Join-Path $root 'slot-width')
+        Record-Case 'slot-width' 'Restored rigid-pose recipe, two directed pixel edges, known-width and rejection fixtures.' @('../slot-width')
+        if ($help.SlotUsage.Contains('slot benchmark', [StringComparison]::Ordinal)) {
+            & (Join-Path $PSScriptRoot 'Test-SlotBenchmark.ps1') -SampleAssembly $dll -FixtureDirectory (Join-Path $root 'slot-width') -OutputDirectory (Join-Path $root 'slot-benchmark')
+            Record-Case 'slot-benchmark' 'Paired pose diagnostics, benchmark denominators and strict external exchange on the authored slot fixtures.' @('../slot-benchmark')
+        }
+    }
     foreach ($action in @('verify-output','retry','bind-calibration','reset-calibration')) { Assert-Case ($help.HostUsage.Contains($action, [StringComparison]::Ordinal)) "Help is missing Host action $action." }
     $null = Invoke-Sample 'prepare' @('prepare', $scene) 0 'Prepared'
     $taught = Invoke-Sample 'teach' @('teach', $scene, $bundle) 0 'Taught'

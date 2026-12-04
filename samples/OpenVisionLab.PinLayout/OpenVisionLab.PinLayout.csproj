@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <UseAppHost>false</UseAppHost>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="OpenVisionLab.Vision2D" Version="[$(SdkPackageVersion)]" Condition="'$(SdkPackageVersion)' != ''" />
+  </ItemGroup>
+  <Target Name="RequireSdkPackageVersion" BeforeTargets="CollectPackageReferences;Build" Condition="'$(SdkPackageVersion)' == ''">
+    <Error Text="Set SdkPackageVersion to the exact Vision2D package version from your feed." />
+  </Target>
+</Project>

@@ -1,7 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Linq;
-using System.Reflection;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using OpenCvSharp;
@@ -27,12 +25,11 @@ namespace OpenVisionLab.Inspection.Smoke
         }
         private static CaliperMeasurementEvidence Geometry(bool circle, bool established = true, int width = 65)
         {
-            object Construct(Type type, params object[] values) => type.GetConstructors(BindingFlags.Instance | BindingFlags.NonPublic).Single().Invoke(values);
             // Independent exact input geometry; this verifies conversion, not the algorithm that fits image samples.
-            CaliperLineGeometry line = !circle && established ? (CaliperLineGeometry)Construct(typeof(CaliperLineGeometry), 10D, 25D, 0D, 1D) : null;
-            CaliperCircleGeometry ring = circle && established ? (CaliperCircleGeometry)Construct(typeof(CaliperCircleGeometry), 15D, 25D, 4D) : null;
-            return (CaliperMeasurementEvidence)Construct(typeof(CaliperMeasurementEvidence), new Size(width, 49), circle ? CaliperShape.Circle : CaliperShape.Line,
-                Array.Empty<CaliperStationEvidence>(), Array.Empty<int>(), Array.Empty<int>(), line, ring, .5D, 1D, circle ? (double?)180 : null, circle ? (double?)180 : null, CaliperAcceptance.NotEvaluated, "independent exact geometry");
+            CaliperLineGeometry line = !circle && established ? new CaliperLineGeometry(10D, 25D, 0D, 1D) : null;
+            CaliperCircleGeometry ring = circle && established ? new CaliperCircleGeometry(15D, 25D, 4D) : null;
+            return new CaliperMeasurementEvidence(new Size(width, 49), circle ? CaliperShape.Circle : CaliperShape.Line,
+                Array.Empty<CaliperStationEvidence>(), Array.Empty<int>(), Array.Empty<int>(), line, ring, .5D, 1D, circle ? (double?)180 : null, circle ? (double?)180 : null, CaliperAcceptance.NotEvaluated, "independent exact geometry", new RotatedCaliperToolProperty().ConditioningEpsilon);
         }
         private static void TestMath()
         {

@@ -11,6 +11,7 @@ namespace OpenVisionLab.Vision3D.Geometry
     public sealed class HeightMap3D
     {
         private readonly double[] _values;
+        internal System.Collections.Generic.IReadOnlyList<double> RowMajorValues => Array.AsReadOnly(_values);
 
         public HeightMap3D(
             int rows,

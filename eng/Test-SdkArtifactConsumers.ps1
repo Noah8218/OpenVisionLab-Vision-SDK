@@ -25,6 +25,7 @@ $pwsh = (Get-Command pwsh).Source
 $commands = [Collections.Generic.List[object]]::new()
 $identityChecks = [Collections.Generic.List[object]]::new()
 $priorTemp = $env:TEMP; $priorTmp = $env:TMP
+$priorLibraryPacks = $env:DisableImplicitLibraryPacksFolder
 $env:TEMP = "$root/temp"; $env:TMP = $env:TEMP
 $status = 'Incomplete'; $failure = $null
 $kit = "$root/moved kit 한글"
@@ -56,11 +57,28 @@ try {
     foreach ($name in @('manifest.json','NuGet.Config','feed')) { Copy-Item -LiteralPath (Join-Path $originalKit $name) -Destination $kit -Recurse }
     Invoke-Check 'relocated-kit' $pwsh @('-NoProfile','-File',"$PSScriptRoot/New-SdkOfflineKit.ps1",'-ExpectedVersion',$ExpectedVersion,'-ExpectedCommit',$ExpectedCommit,'-OutputDirectory',$kit,'-VerifyOnly')
     if ((Get-FileHash -LiteralPath "$originalKit/manifest.json").Hash -cne (Get-FileHash -LiteralPath "$kit/manifest.json").Hash) { throw 'Relocation changed the immutable manifest.' }
+    if ($IsWindows -and (Test-Path -LiteralPath 'D:\')) {
+        $driveName = 90..65 | ForEach-Object { [string][char]$_ } |
+            Where-Object { -not (Get-PSDrive -Name $_ -ErrorAction SilentlyContinue) } | Select-Object -First 1
+        if (-not $driveName) { throw 'A free drive letter is required for the portable-kit verification check.' }
+        New-PSDrive -Name $driveName -PSProvider FileSystem -Root ([IO.Path]::GetDirectoryName($kit)) -Scope Local | Out-Null
+        try {
+            $alternateKit = Join-Path "$($driveName):\" ([IO.Path]::GetFileName($kit))
+            if ((Get-FileHash -LiteralPath (Join-Path $alternateKit 'manifest.json')).Hash -cne (Get-FileHash -LiteralPath "$kit/manifest.json").Hash) {
+                throw 'The alternate drive view did not resolve the relocated kit.'
+            }
+            & "$PSScriptRoot/New-SdkOfflineKit.ps1" -ExpectedVersion $ExpectedVersion -ExpectedCommit $ExpectedCommit -OutputDirectory $alternateKit -VerifyOnly |
+                Set-Content -LiteralPath "$root/logs/relocated-drive-kit.log" -Encoding utf8
+        }
+        finally { Remove-PSDrive -Name $driveName -Scope Local }
+    }
     $oldFeed = [IO.Path]::GetFullPath("$originalKit/feed")
     $isolatedFeed = [IO.Path]::GetFullPath("$originalKit/feed-isolated")
     foreach ($path in @($oldFeed,$isolatedFeed)) { if (-not $path.StartsWith($root + [IO.Path]::DirectorySeparatorChar, [StringComparison]::OrdinalIgnoreCase)) { throw 'Feed isolation must stay inside the owned evidence root.' } }
     Move-Item -LiteralPath $oldFeed -Destination $isolatedFeed
     if (Test-Path -LiteralPath $oldFeed) { throw 'The original feed must be unavailable during relocated consumption.' }
+    # Keep SDK-installed workload packs out of the relocated kit's restore sources.
+    $env:DisableImplicitLibraryPacksFolder = 'true'
     $manifest = Get-Content -LiteralPath "$kit/manifest.json" -Raw | ConvertFrom-Json
     $expectedBinaries = @{}
     foreach ($package in $manifest.Files | Where-Object { $_.Id -like 'OpenVisionLab.*' }) {
@@ -140,6 +158,7 @@ try {
 }
 catch { $failure = $_.Exception.Message; throw }
 finally {
+    $env:DisableImplicitLibraryPacksFolder = $priorLibraryPacks
     [ordered]@{
         Status = $status; Failure = $failure; SourceCommit = $ExpectedCommit; ProvenanceSourceDirectory = $ProvenanceSourceDirectory; ConsumerSourceCommit = (& git -C $repository rev-parse HEAD).Trim(); PackageVersion = $ExpectedVersion; Commands = $commands.ToArray(); LoadedBinaryChecks = $identityChecks.ToArray()
         KitManifest = "$kit/manifest.json"; OriginalFeed = $oldFeed; IsolatedOriginalFeed = $isolatedFeed; OS = [Runtime.InteropServices.RuntimeInformation]::OSDescription; Architecture = [Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString()

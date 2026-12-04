@@ -2,6 +2,10 @@
   <PropertyGroup>
     <!-- Capture the explicit input before SDK targets supply PackageVersion defaults. -->
     <_SelectedSdkPackageVersion>$(PackageVersion)</_SelectedSdkPackageVersion>
+    <!-- Historical package consumers still build the commands available in their pinned SDK. -->
+    <_SlotSdkVersion>$([System.Text.RegularExpressions.Regex]::Match('$(_SelectedSdkPackageVersion)', '^[0-9]+\.[0-9]+\.[0-9]+').Value)</_SlotSdkVersion>
+    <_HasSlotWidth Condition="'$(_SlotSdkVersion)' != '' And $([MSBuild]::VersionGreaterThanOrEquals('$(_SlotSdkVersion)', '3.4.0'))">true</_HasSlotWidth>
+    <DefineConstants Condition="'$(_HasSlotWidth)' == 'true'">$(DefineConstants);FIXTURED_SLOT_SAMPLE</DefineConstants>
     <OutputType>Exe</OutputType>
     <TargetFramework>net8.0</TargetFramework>
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
@@ -10,6 +14,7 @@
     <Nullable>enable</Nullable>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Remove="Slot*.cs" Condition="'$(_HasSlotWidth)' != 'true'" />
     <PackageReference Include="OpenVisionLab.Vision2D.Blob" Version="[$(_SelectedSdkPackageVersion)]" />
     <PackageReference Include="OpenVisionLab.Inspection" Version="[$(_SelectedSdkPackageVersion)]" />
   </ItemGroup>

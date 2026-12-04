@@ -14,6 +14,7 @@ namespace OpenVisionLab.Vision2D.Pipeline
     {
         private const string PackageId = "OpenVisionLab.Vision2D";
         private static readonly string[] RotatedCaliperAliases = { "RotatedCaliperTool" };
+        private static readonly string[] CornerAliases = { "CornerTool" };
 
         public static readonly IReadOnlyList<VisionPipelineToolDescriptor> All =
             new ReadOnlyCollection<VisionPipelineToolDescriptor>(new[]
@@ -33,7 +34,8 @@ namespace OpenVisionLab.Vision2D.Pipeline
                 CreateLineGaugeDescriptor(),
                 CreateMeanDescriptor(),
                 CreateQrCodeDescriptor(),
-                CreateRotatedCaliperDescriptor()
+                CreateRotatedCaliperDescriptor(),
+                CreateGrayRegionStatisticsDescriptor()
             });
 
         private static VisionPipelineToolDescriptor CreateThresholdDescriptor()
@@ -182,50 +184,48 @@ namespace OpenVisionLab.Vision2D.Pipeline
                 typeof(ContourTool),
                 typeof(ContourToolProperty),
                 new List<string> { "ContourTool" },
-                Common(value).Concat(new[]
-                {
-                    Boolean(nameof(value.USE_APPROXPOLYDP), value.USE_APPROXPOLYDP),
-                    Boolean(nameof(value.USE_DRAW_IMAGE), value.USE_DRAW_IMAGE),
-                    Enum(nameof(value.ApproximationModes), value.ApproximationModes),
-                    Enum(nameof(value.DetectMode), value.DetectMode),
-                    Number(nameof(value.EPSILON), value.EPSILON),
-                    Integer(nameof(value.MIN_AREA), value.MIN_AREA),
-                    Integer(nameof(value.MAX_AREA), value.MAX_AREA),
-                    Integer(nameof(value.MIN_WIDTH), value.MIN_WIDTH),
-                    Integer(nameof(value.MAX_WIDTH), value.MAX_WIDTH),
-                    Integer(nameof(value.MIN_HEIGHT), value.MIN_HEIGHT),
-                    Integer(nameof(value.MAX_HEIGHT), value.MAX_HEIGHT),
-                    Color(nameof(value.DrawColor), FormatColor(value.DrawColor)),
-                    Integer(nameof(value.DrawThickness), value.DrawThickness),
-                    String(nameof(value.ClrGridHtml), value.ClrGridHtml)
-                }));
+                Common(value).Concat(ContourParameters(value)));
         }
 
         private static VisionPipelineToolDescriptor CreateCornerDescriptor()
         {
             ContourToolProperty value = new ContourToolProperty();
-            return Tool(
+            string[] legacyCommon = { nameof(value.NAME), nameof(value.PIXELPERMM), nameof(value.CvMASKS) };
+            return new VisionPipelineToolDescriptor(
                 "corner",
-                typeof(CornerTool),
-                typeof(ContourToolProperty),
-                new List<string> { "CornerTool" },
-                Common(value).Concat(new[]
+                typeof(CornerTool).FullName,
+                typeof(IOpenCVPropertyBase).FullName,
+                PackageId,
+                CornerAliases,
+                Common(value).Where(parameter => !legacyCommon.Contains(parameter.Name)).Concat(new[]
                 {
-                    Boolean(nameof(value.USE_APPROXPOLYDP), value.USE_APPROXPOLYDP),
-                    Boolean(nameof(value.USE_DRAW_IMAGE), value.USE_DRAW_IMAGE),
-                    Enum(nameof(value.ApproximationModes), value.ApproximationModes),
-                    Enum(nameof(value.DetectMode), value.DetectMode),
-                    Number(nameof(value.EPSILON), value.EPSILON),
-                    Integer(nameof(value.MIN_AREA), value.MIN_AREA),
-                    Integer(nameof(value.MAX_AREA), value.MAX_AREA),
-                    Integer(nameof(value.MIN_WIDTH), value.MIN_WIDTH),
-                    Integer(nameof(value.MAX_WIDTH), value.MAX_WIDTH),
-                    Integer(nameof(value.MIN_HEIGHT), value.MIN_HEIGHT),
-                    Integer(nameof(value.MAX_HEIGHT), value.MAX_HEIGHT),
-                    Color(nameof(value.DrawColor), FormatColor(value.DrawColor)),
-                    Integer(nameof(value.DrawThickness), value.DrawThickness),
-                    String(nameof(value.ClrGridHtml), value.ClrGridHtml)
-                }));
+                    Integer(nameof(CornerTool.MaxCorners), CornerTool.DefaultMaxCorners),
+                    Number(nameof(CornerTool.QualityLevel), CornerTool.DefaultQualityLevel),
+                    Number(nameof(CornerTool.MinimumDistancePx), CornerTool.DefaultMinimumDistancePx)
+                }),
+                null,
+                legacyCommon.Concat(ContourParameters(value).Select(parameter => parameter.Name)));
+        }
+
+        private static VisionPipelineParameterDescriptor[] ContourParameters(ContourToolProperty value)
+        {
+            return new[]
+            {
+                Boolean(nameof(value.USE_APPROXPOLYDP), value.USE_APPROXPOLYDP),
+                Boolean(nameof(value.USE_DRAW_IMAGE), value.USE_DRAW_IMAGE),
+                Enum(nameof(value.ApproximationModes), value.ApproximationModes),
+                Enum(nameof(value.DetectMode), value.DetectMode),
+                Number(nameof(value.EPSILON), value.EPSILON),
+                Integer(nameof(value.MIN_AREA), value.MIN_AREA),
+                Integer(nameof(value.MAX_AREA), value.MAX_AREA),
+                Integer(nameof(value.MIN_WIDTH), value.MIN_WIDTH),
+                Integer(nameof(value.MAX_WIDTH), value.MAX_WIDTH),
+                Integer(nameof(value.MIN_HEIGHT), value.MIN_HEIGHT),
+                Integer(nameof(value.MAX_HEIGHT), value.MAX_HEIGHT),
+                Color(nameof(value.DrawColor), FormatColor(value.DrawColor)),
+                Integer(nameof(value.DrawThickness), value.DrawThickness),
+                String(nameof(value.ClrGridHtml), value.ClrGridHtml)
+            };
         }
 
         private static VisionPipelineToolDescriptor CreateMatchingDescriptor()
@@ -465,7 +465,9 @@ namespace OpenVisionLab.Vision2D.Pipeline
                 Number(nameof(value.MinimumProfileCoverage), value.MinimumProfileCoverage),
                 Enum(nameof(value.Polarity), value.Polarity),
                 Enum(nameof(value.Selection), value.Selection),
+                Integer(nameof(value.ContrastWindowSamples), value.ContrastWindowSamples),
                 Number(nameof(value.MinimumContrast), value.MinimumContrast),
+                Number(nameof(value.ContrastNoiseMultiplier), value.ContrastNoiseMultiplier),
                 Number(nameof(value.TieEpsilon), value.TieEpsilon),
                 Number(nameof(value.ConditioningEpsilon), value.ConditioningEpsilon),
                 Boolean(nameof(value.OutlierRemovalEnabled), value.OutlierRemovalEnabled),
@@ -490,6 +492,19 @@ namespace OpenVisionLab.Vision2D.Pipeline
                 Rectangle(nameof(value.CvROI), FormatRectangle(value.CvROI)),
                 Integer(nameof(value.ExpectedCodeCount), value.ExpectedCodeCount)
             });
+        }
+
+        private static VisionPipelineToolDescriptor CreateGrayRegionStatisticsDescriptor()
+        {
+            GrayRegionStatisticsToolProperty value = new GrayRegionStatisticsToolProperty();
+            return Tool("grayRegionStatistics", typeof(GrayRegionStatisticsTool), typeof(GrayRegionStatisticsToolProperty),
+                new[] { "GrayRegionStatisticsTool" }, new[]
+                {
+                    Boolean(nameof(value.UseRoi), value.UseRoi),
+                    Rectangle(nameof(value.Roi), FormatRectangle(value.Roi)),
+                    Integer(nameof(value.LowClipThreshold), value.LowClipThreshold),
+                    Integer(nameof(value.HighClipThreshold), value.HighClipThreshold)
+                });
         }
 
         private static VisionPipelineToolDescriptor Tool(

@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using OpenVisionLab.Vision2D.Components;
 using OpenVisionLab.Vision2D.Property;
@@ -25,6 +26,9 @@ namespace OpenVisionLab.Vision2D.Blob
         /// <summary>All source-coordinate candidates produced by the last execution, including rejected candidates.</summary>
         public List<VisionObjectCandidate> candidates = new List<VisionObjectCandidate>();
 
+        private MatchingCoordinateTransform executionFixture;
+        private Rect2d executionReferenceRegion;
+
         public BlobTool() { }
 
         public void SetProperty(IOpenCVPropertyBlob propertyBase) => property = propertyBase;
@@ -34,6 +38,23 @@ namespace OpenVisionLab.Vision2D.Blob
             results?.Clear();
             candidates?.Clear();
             return base.Execute(source);
+        }
+
+        /// <summary>Labels only thresholded pixels inside the supplied transformed reference rectangle and
+        /// the configured source ROIs. Components crossing the window are clipped before labeling.
+        /// Results, masks and candidate coordinates use the original source-image frame.</summary>
+        public VisionToolResult ExecuteInReferenceRegion(Mat source, MatchingCoordinateTransform referenceToSource,
+            Rect2d referenceRegion, CancellationToken cancellationToken = default(CancellationToken))
+        {
+            results?.Clear();
+            candidates?.Clear();
+            cancellationToken.ThrowIfCancellationRequested();
+            if (referenceToSource == null) throw new System.ArgumentNullException(nameof(referenceToSource));
+            referenceToSource.TransformRoi(referenceRegion);
+            executionReferenceRegion = referenceRegion;
+            executionFixture = referenceToSource;
+            try { return ExecuteWithCancellation(source, cancellationToken); }
+            finally { executionFixture = null; }
         }
 
         protected override bool TryValidateBeforeRun(out VisionToolErrorCode errorCode, out string message)
@@ -75,10 +96,26 @@ namespace OpenVisionLab.Vision2D.Blob
                 return false;
             }
 
+            BlobToolProperty shape = property as BlobToolProperty;
+            if (shape != null && shape.FillFractionGateEnabled && !ValidUnitRange(shape.MinimumFillFraction, shape.MaximumFillFraction))
+            {
+                errorCode = VisionToolErrorCode.InvalidParameter;
+                message = "Blob fill fraction requires an inclusive range within [0, 1].";
+                return false;
+            }
+            if (shape != null && shape.EccentricityGateEnabled && !ValidUnitRange(shape.MinimumEccentricity, shape.MaximumEccentricity))
+            {
+                errorCode = VisionToolErrorCode.InvalidParameter;
+                message = "Blob eccentricity requires an inclusive range within [0, 1].";
+                return false;
+            }
+
             errorCode = VisionToolErrorCode.None;
             message = string.Empty;
             return true;
         }
+
+        private static bool ValidUnitRange(double minimum, double maximum) => 0D <= minimum && minimum <= maximum && maximum <= 1D;
 
         protected override bool TryValidateAfterRun(out VisionToolErrorCode errorCode, out string message)
         {
@@ -212,6 +249,15 @@ namespace OpenVisionLab.Vision2D.Blob
         {
             using (Mat imageBlob = CreatePreprocessedImage(roi, useRoi, property))
             {
+                if (executionFixture != null)
+                {
+                    Rect window = useRoi ? roi : new Rect(0, 0, imageBlob.Width, imageBlob.Height);
+                    using (Mat mask = executionFixture.CreateRoiMask(executionReferenceRegion, window, ExecutionCancellationToken))
+                    {
+                        Cv2.BitwiseNot(mask, mask);
+                        imageBlob.SetTo(Scalar.Black, mask);
+                    }
+                }
                 IReadOnlyList<BinaryComponent> blobs = BinaryShapeCompatibility.LabelComponents(imageBlob);
 
                 ConcurrentBag<BlobResult> detectedBlobs = new ConcurrentBag<BlobResult>();
@@ -236,6 +282,8 @@ namespace OpenVisionLab.Vision2D.Blob
                             bounds.Width,
                             bounds.Height,
                             limits);
+                    if (decision.Accepted)
+                        decision = ApplyShapeLimits(item, limits, decision);
                     detectedCandidates.Add(new VisionObjectCandidate
                     {
                         CandidateId = VisionObjectCandidate.CreateCandidateId(
@@ -248,6 +296,8 @@ namespace OpenVisionLab.Vision2D.Blob
                         Center = center,
                         Bounding = new Rectangle(bounds.X, bounds.Y, bounds.Width, bounds.Height),
                         Angle = item.Angle,
+                        FillFraction = item.FillFraction,
+                        Eccentricity = item.Eccentricity,
                         Accepted = decision.Accepted,
                         RejectReasonCode = decision.Code,
                         RejectReasonText = decision.Text,
@@ -270,7 +320,11 @@ namespace OpenVisionLab.Vision2D.Blob
                         && item.Area >= property.MIN_AREA
                         && item.Area <= property.MAX_AREA)
                     {
-                        detectedBlobs.Add(new BlobResult((int)index, item.Area, center, bounds, item.Angle));
+                        detectedBlobs.Add(new BlobResult((int)index, item.Area, center, bounds, item.Angle)
+                        {
+                            FillFraction = item.FillFraction,
+                            Eccentricity = item.Eccentricity
+                        });
                     }
                 });
 
@@ -285,13 +339,42 @@ namespace OpenVisionLab.Vision2D.Blob
         private VisionObjectCandidateLimits ResolveCandidateLimits()
         {
             IVisionObjectFilterProperty filter = property as IVisionObjectFilterProperty;
-            return new VisionObjectCandidateLimits(
+            VisionObjectCandidateLimits limits = new VisionObjectCandidateLimits(
                 property.MIN_AREA,
                 property.MAX_AREA,
                 filter?.MIN_WIDTH ?? 0,
                 filter?.MAX_WIDTH ?? int.MaxValue,
                 filter?.MIN_HEIGHT ?? 0,
                 filter?.MAX_HEIGHT ?? int.MaxValue);
+            if (property is BlobToolProperty shape)
+            {
+                if (shape.FillFractionGateEnabled)
+                {
+                    limits.MinimumFillFraction = shape.MinimumFillFraction;
+                    limits.MaximumFillFraction = shape.MaximumFillFraction;
+                }
+                if (shape.EccentricityGateEnabled)
+                {
+                    limits.MinimumEccentricity = shape.MinimumEccentricity;
+                    limits.MaximumEccentricity = shape.MaximumEccentricity;
+                }
+            }
+            return limits;
+        }
+
+        private static VisionObjectCandidateDecision ApplyShapeLimits(BinaryComponent item, VisionObjectCandidateLimits limits, VisionObjectCandidateDecision accepted)
+        {
+            if (item.FillFraction < limits.MinimumFillFraction)
+                return new VisionObjectCandidateDecision(VisionObjectCandidateRejectReasonCode.FillFractionBelowMinimum, $"Fill fraction {item.FillFraction:R} < {limits.MinimumFillFraction:R}.");
+            if (item.FillFraction > limits.MaximumFillFraction)
+                return new VisionObjectCandidateDecision(VisionObjectCandidateRejectReasonCode.FillFractionAboveMaximum, $"Fill fraction {item.FillFraction:R} > {limits.MaximumFillFraction:R}.");
+            if (limits.MinimumEccentricity.HasValue && !item.Eccentricity.HasValue)
+                return new VisionObjectCandidateDecision(VisionObjectCandidateRejectReasonCode.EccentricityUndefined, "Eccentricity is undefined for a component with zero spatial variance.");
+            if (item.Eccentricity < limits.MinimumEccentricity)
+                return new VisionObjectCandidateDecision(VisionObjectCandidateRejectReasonCode.EccentricityBelowMinimum, $"Eccentricity {item.Eccentricity:R} < {limits.MinimumEccentricity:R}.");
+            if (item.Eccentricity > limits.MaximumEccentricity)
+                return new VisionObjectCandidateDecision(VisionObjectCandidateRejectReasonCode.EccentricityAboveMaximum, $"Eccentricity {item.Eccentricity:R} > {limits.MaximumEccentricity:R}.");
+            return accepted;
         }
 
         private static IEnumerable<VisionObjectCandidate> OrderCandidates(

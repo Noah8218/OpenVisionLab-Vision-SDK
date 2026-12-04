@@ -7,13 +7,14 @@ namespace OpenVisionLab.Vision2D.Components
 {
     internal sealed class BinaryComponent
     {
-        internal BinaryComponent(int nativeIndex, int area, Point2d center, Rect bounds, double angle)
+        internal BinaryComponent(int nativeIndex, int area, Point2d center, Rect bounds, double angle, double? eccentricity)
         {
             NativeIndex = nativeIndex;
             Area = area;
             Center = center;
             Bounds = bounds;
             Angle = angle;
+            Eccentricity = eccentricity;
         }
 
         internal int NativeIndex { get; }
@@ -25,6 +26,8 @@ namespace OpenVisionLab.Vision2D.Components
         internal Rect Bounds { get; }
 
         internal double Angle { get; }
+        internal double FillFraction => Area / ((double)Bounds.Width * Bounds.Height);
+        internal double? Eccentricity { get; }
     }
 
     internal static class BinaryShapeCompatibility
@@ -63,7 +66,7 @@ namespace OpenVisionLab.Vision2D.Components
                         ComponentMoments component = moments[label];
                         if (component == null)
                         {
-                            component = new ComponentMoments(labelsInSourceOrder.Count + 1);
+                            component = new ComponentMoments(labelsInSourceOrder.Count + 1, x, y);
                             moments[label] = component;
                             labelsInSourceOrder.Add(label);
                         }
@@ -514,15 +517,20 @@ namespace OpenVisionLab.Vision2D.Components
 
         private sealed class ComponentMoments
         {
+            private readonly int originX;
+            private readonly int originY;
             private double m01;
             private double m02;
             private double m10;
             private double m11;
             private double m20;
+            private double sumDx, sumDy, sumDxDy, sumDxSquared, sumDySquared;
 
-            internal ComponentMoments(int nativeIndex)
+            internal ComponentMoments(int nativeIndex, int originX, int originY)
             {
                 NativeIndex = nativeIndex;
+                this.originX = originX;
+                this.originY = originY;
             }
 
             private int NativeIndex { get; }
@@ -534,6 +542,14 @@ namespace OpenVisionLab.Vision2D.Components
                 m11 += (double)x * y;
                 m20 += (double)x * x;
                 m02 += (double)y * y;
+
+                // Preserve the legacy raw-moment angle while resolving small variances at large image offsets.
+                double dx = x - originX, dy = y - originY;
+                sumDx += dx;
+                sumDy += dy;
+                sumDxDy += dx * dy;
+                sumDxSquared += dx * dx;
+                sumDySquared += dy * dy;
             }
 
             internal BinaryComponent Create(int area, Rect bounds)
@@ -543,7 +559,14 @@ namespace OpenVisionLab.Vision2D.Components
                 double u20 = m20 - ((m10 * m10) / area);
                 double u02 = m02 - ((m01 * m01) / area);
                 double angle = 0.5D * Math.Atan2(2D * u11, u20 - u02);
-                return new BinaryComponent(NativeIndex, area, center, bounds, angle);
+                double xx = sumDxSquared - sumDx * sumDx / area;
+                double yy = sumDySquared - sumDy * sumDy / area;
+                double xy = sumDxDy - sumDx * sumDy / area;
+                // The eigenvalue gap divided by the larger eigenvalue equals 1 - lambdaMin/lambdaMax.
+                double gap = Math.Sqrt((xx - yy) * (xx - yy) + 4D * xy * xy);
+                double larger = (xx + yy + gap) / 2D;
+                double? eccentricity = larger > 0D ? Math.Sqrt(Math.Min(1D, gap / larger)) : (double?)null;
+                return new BinaryComponent(NativeIndex, area, center, bounds, angle, eccentricity);
             }
         }
 

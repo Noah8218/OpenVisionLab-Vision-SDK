@@ -28,7 +28,12 @@ namespace OpenVisionLab.Vision2D.Result
         WidthAboveMaximum,
         HeightBelowMinimum,
         HeightAboveMaximum,
-        Masked
+        Masked,
+        FillFractionBelowMinimum,
+        FillFractionAboveMaximum,
+        EccentricityUndefined,
+        EccentricityBelowMinimum,
+        EccentricityAboveMaximum
     }
 
     /// <summary>Area and bounding-box limits applied to one object candidate.</summary>
@@ -40,6 +45,11 @@ namespace OpenVisionLab.Vision2D.Result
         public int MaximumWidth { get; set; }
         public int MinimumHeight { get; set; }
         public int MaximumHeight { get; set; }
+        /// <summary>Inclusive Blob shape bounds. Null means that the corresponding gate was disabled.</summary>
+        public double? MinimumFillFraction { get; set; }
+        public double? MaximumFillFraction { get; set; }
+        public double? MinimumEccentricity { get; set; }
+        public double? MaximumEccentricity { get; set; }
 
         public VisionObjectCandidateLimits()
         {
@@ -153,6 +163,10 @@ namespace OpenVisionLab.Vision2D.Result
         public Point2d Center { get; set; } = new Point2d();
         public Rectangle Bounding { get; set; } = new Rectangle();
         public double Angle { get; set; }
+        /// <summary>Blob foreground pixel count divided by its axis-aligned box area. Null for contour candidates.</summary>
+        public double? FillFraction { get; set; }
+        /// <summary>Blob pixel-center covariance eccentricity in [0,1]. Null for a single pixel or a contour.</summary>
+        public double? Eccentricity { get; set; }
         public bool Accepted { get; set; }
         public VisionObjectCandidateRejectReasonCode RejectReasonCode { get; set; }
         public string RejectReasonText { get; set; } = string.Empty;

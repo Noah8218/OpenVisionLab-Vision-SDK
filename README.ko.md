@@ -2,7 +2,7 @@
 
 C# 애플리케이션에 2D 검사 도구와 높이 맵 / 전체 XYZ 3D 알고리즘을 연결하세요.
 
-[![Source v3.3.0](https://img.shields.io/badge/source-v3.3.0-blue)](Directory.Build.props) [![Libraries .NET Standard 2.0](https://img.shields.io/badge/libraries-.NET_Standard_2.0-512BD4)](src/OpenVisionLab.Vision3D/OpenVisionLab.Vision3D.csproj) [![Native runtime Windows x64](https://img.shields.io/badge/native_runtime-Windows_x64-0078D6)](src/OpenVisionLab.Core/OpenVisionLab.Core.csproj)
+[![Source v3.4.0](https://img.shields.io/badge/source-v3.4.0-blue)](Directory.Build.props) [![Libraries .NET Standard 2.0](https://img.shields.io/badge/libraries-.NET_Standard_2.0-512BD4)](src/OpenVisionLab.Vision3D/OpenVisionLab.Vision3D.csproj) [![Native runtime Windows x64](https://img.shields.io/badge/native_runtime-Windows_x64-0078D6)](src/OpenVisionLab.Core/OpenVisionLab.Core.csproj)
 
 [English](README.md) · **한국어**
 
@@ -46,17 +46,15 @@ Console.WriteLine($"{result.ResultImage.Width}x{result.ResultImage.Height}");
    [3D 시작 예제](docs/sdk-reference.md#3d-quick-start)를 따라갑니다.
    오류·지표·단위·소유권을 확인한 뒤 애플리케이션의 판정과 연결합니다.
 
-이 체크아웃의 소스 버전은 **`3.3.0`**이며 [Directory.Build.props](Directory.Build.props)에
-정의되어 있습니다. CLR 어셈블리 식별 버전은 `3.0.0.0`을 유지합니다.
-GitHub의 `v3.3.0` 릴리스는 소스 릴리스이며, NuGet.org 패키지는 따로 게시합니다(아래 참고).
-기존 애플리케이션을 업데이트하기 전에 [변경 이력](CHANGELOG.md)과
-[2.9.1 → 3.0 마이그레이션 안내](docs/MIGRATING_LIB_2_9_1_TO_OPENVISIONLAB_3_0.md)를 읽으세요.
+현재 버전 `3.4.0` · [변경 이력](CHANGELOG.md)
+
+아래에서 안내하는 다운로드용 패키지는 현재 소스보다 오래되었습니다.
+기존 애플리케이션을 업데이트하기 전에 [2.9.1 → 3.0 마이그레이션 안내](docs/MIGRATING_LIB_2_9_1_TO_OPENVISIONLAB_3_0.md)를 읽으세요.
 
 ### 패키지 파일과 오프라인 사용
 
 [3.3.0-rc.2 GitHub 사전 릴리스](https://github.com/Noah8218/OpenVisionLab-Vision-SDK/releases/tag/v3.3.0-rc.2)에는
-SDK `.nupkg` 6개와 SHA-256 목록이 있습니다. 이 파일은 rc.2 그대로이며 rc.3~3.3.0 소스
-버전이 기존 파일을 교체하지 않고, 3.3.0 패키지는 아직 게시하지 않았습니다.
+SDK `.nupkg` 6개와 SHA-256 목록이 있습니다. 이 파일의 버전은 `3.3.0-rc.2`입니다.
 6개를 한 로컬 경로에 내려받아 SHA-256을 대조하고, 해당 릴리스 소비에는
 `PackageVersion=3.3.0-rc.2`를 지정하세요. GitHub 자산과 NuGet.org는 별도 게시 채널입니다.
 
@@ -116,6 +114,8 @@ Host 입력 수집 → 설정/학습 → 명시적 실행
 <a id="first-inspection-example"></a>
 
 ### 첫 검사 예제
+
+[슬롯 폭 첫 검사 안내](samples/OpenVisionLab.FirstInspection/SLOT_FIRST_USE.ko.md) · [슬롯·코너·교정 데모](samples/OpenVisionLab.MeasurementDemo/README.md)
 
 [패키지만 참조하는 콘솔 예제](samples/OpenVisionLab.FirstInspection/Program.cs)는
 학습·기준점 위치·이동된 ROI·존재 검사·픽셀 엣지 측정을 연결합니다.

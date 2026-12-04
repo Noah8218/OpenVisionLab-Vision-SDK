@@ -101,6 +101,12 @@ namespace OpenVisionLab.FirstInspection
         {
             FrameSettings s = Settings;
             byte[] gray = new byte[checked(s.Width * s.Height)];
+            if (s.Format == FramePixelFormat.Gray8 && s.Scale == 1 && s.Offset == 0 && !s.MissingValue.HasValue)
+            {
+                for (int y = 0; y < s.Height; y++)
+                    Buffer.BlockCopy(raw, y * s.Stride, gray, y * s.Width, s.Width);
+                return gray;
+            }
             int bits = s.Format == FramePixelFormat.Gray8 ? 8 : s.Format == FramePixelFormat.Gray16LittleEndian ? 16 : s.Format == FramePixelFormat.TestPacked10RowLittleEndian ? 10 : 12;
             for (int y = 0; y < s.Height; y++)
             {

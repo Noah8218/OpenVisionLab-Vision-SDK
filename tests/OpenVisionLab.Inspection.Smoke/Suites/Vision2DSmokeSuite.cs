@@ -46,6 +46,7 @@ namespace OpenVisionLab.Inspection.Smoke
             yield return new SmokeCase("Matching coordinates reuse the existing three-point affine image path", TestMatchingCoordinatesAffine);
             yield return new SmokeCase("Mean multi ROI measures each region and preserves result identity", TestMeanMultiRoi);
             yield return new SmokeCase("Corner detection publishes global points and handles no result", TestCornerResultContract);
+            yield return new SmokeCase("Corner controls affect each ROI through typed setup and XML restore", TestCornerConfiguration);
             yield return new SmokeCase("Auto MPoint suggests a unique pattern deterministically", TestAutoMPointUniquePattern);
             yield return new SmokeCase("Auto MPoint rejects a repeated ambiguous pattern", TestAutoMPointRepeatedPattern);
             yield return new SmokeCase("Auto MPoint rejects invalid ROI and pattern size", TestAutoMPointInvalidDefinition);
@@ -55,6 +56,7 @@ namespace OpenVisionLab.Inspection.Smoke
             yield return new SmokeCase("Edge matcher accepts one unique candidate", TestEdgeMatcherUniqueSuccess);
             yield return new SmokeCase("Edge matcher rejects repeated candidates as ambiguous", TestEdgeMatcherUniqueAmbiguous);
             yield return new SmokeCase("Edge matcher reports no match without a candidate", TestEdgeMatcherUniqueNoMatch);
+            yield return new SmokeCase("Edge matcher reports consistent failure score units", TestEdgeMatcherFailureScoreUnits);
             yield return new SmokeCase("Edge matcher recovers independent pixel locations after ambiguity absence and cancellation", TestEdgeMatcherUniqueRecovery);
             yield return new SmokeCase("Edge matcher global polarity is opt-in and reports the selected state", TestEdgeMatcherGlobalPolarity);
             yield return new SmokeCase("Edge gradient matches full OpenCV bits across batch seams depth stride and threshold boundaries", TestEdgeGradientBits);
@@ -1326,6 +1328,84 @@ namespace OpenVisionLab.Inspection.Smoke
             }
         }
 
+        private static void TestEdgeMatcherFailureScoreUnits()
+        {
+            using Mat reference = CreateAutoMPointRepeatedSource();
+            using Mat template = new Mat(reference, new Rect(0, 0, 64, 64)).Clone();
+            using Mat blank = new Mat(new Size(128, 64), MatType.CV_8UC1, Scalar.All(24));
+            using Mat tooSmall = new Mat(new Size(8, 8), MatType.CV_8UC1, Scalar.All(24));
+            CultureInfo previousCulture = CultureInfo.CurrentCulture;
+            try
+            {
+                CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("fr-FR");
+                foreach (bool scaleMultiMatch in new[] { false, true })
+                {
+                    using EdgeBasedTemplateMatchingTool tool = CreateEdgeMatcher(template, false);
+                    tool.property.SCORE_MIN = 0.875D;
+                    tool.property.USE_FIND_ANGLE = false;
+                    tool.property.USE_FIND_SCALE = scaleMultiMatch;
+                    tool.property.USE_HYBRID_VERIFY = scaleMultiMatch;
+                    tool.property.HYBRID_VERIFY_IMAGE_WEIGHT = 0.5D;
+                    tool.property.NUM_MATCH = scaleMultiMatch ? 2 : 1;
+                    tool.property.FIND_SCALE_MIN = 1D;
+                    tool.property.FIND_SCALE_MAX = 1D;
+                    tool.property.FIND_SCALE_STEP = 0.1D;
+
+                    using VisionToolResult scored = tool.Execute(blank);
+                    Require(scored.ErrorCode == VisionToolErrorCode.MatchingNoResult && tool.results.Count == 0
+                        && (!scaleMultiMatch || scored.Metrics["Candidate.EdgeSearchBestCount"] > 0),
+                        "A valid blank search must reject its scored candidate: " + scored.Message);
+                    Require(scored.Message.Contains("BestScore=0%, RequiredScore=87.5%, ScoreMin=0.875,", StringComparison.Ordinal),
+                        "An observed zero and a fractional requirement must be labeled: " + scored.Message);
+
+                    using VisionToolResult absent = tool.Execute(tooSmall);
+                    Require(absent.ErrorCode == VisionToolErrorCode.MatchingNoResult && tool.results.Count == 0
+                        && absent.Metrics["Candidate.EdgeSearchBestCount"] == 0,
+                        "An image smaller than the model must have no scored candidate.");
+                    Require(absent.Message.Contains("BestScore=unavailable (no candidate scored), RequiredScore=87.5%, ScoreMin=0.875,", StringComparison.Ordinal),
+                        "An unavailable score must remain distinct from zero: " + absent.Message);
+                    Require(absent.Metrics["Candidate.FallbackSearchCount"] == (scaleMultiMatch ? 2D : 0D),
+                        "The scale-seeded case must exhaust both searches before its no-candidate failure.");
+                    Console.WriteLine($"{(scaleMultiMatch ? "Scale-seeded multi-match" : "Single match")} scored: {scored.Message}");
+                    Console.WriteLine($"{(scaleMultiMatch ? "Scale-seeded multi-match" : "Single match")} unavailable: {absent.Message}");
+                }
+
+                CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
+                using Mat tieTemplate = new Mat(50, 54, MatType.CV_8UC1, Scalar.All(20));
+                Cv2.Rectangle(tieTemplate, new Rect(7, 8, 8, 32), Scalar.All(235), -1);
+                Cv2.Rectangle(tieTemplate, new Rect(7, 32, 29, 8), Scalar.All(235), -1);
+                Cv2.Circle(tieTemplate, new Point(36, 15), 7, Scalar.All(190), -1);
+                using Mat tieFrame = new Mat(100, 120, MatType.CV_8UC1, Scalar.All(20));
+                using (Mat paste = new Mat(tieFrame, new Rect(38, 25, 54, 50))) tieTemplate.CopyTo(paste);
+                Cv2.Rectangle(tieFrame, new Rect(74, 31, 12, 19), Scalar.All(20), -1);
+
+                using EdgeBasedTemplateMatchingTool tieMatcher = new EdgeBasedTemplateMatchingTool();
+                tieMatcher.SetProperty(new EdgeBasedTemplateMatchingToolProperty
+                {
+                    SCORE_MIN = Math.BitIncrement(0.8568864133803777D),
+                    NUM_MATCH = 1,
+                    SEARCH_STEP = 1,
+                    USE_POSITION_REFINE = true,
+                    USE_SUBPIXEL_REFINE = false,
+                    USE_HYBRID_VERIFY = false,
+                    USE_DRAW_IMAGE = false,
+                    USE_UNIQUE_MATCH_VALIDATION = true
+                });
+                tieMatcher.SetTemplateImage(tieTemplate);
+                using VisionToolResult tied = tieMatcher.Execute(tieFrame);
+                const string expected = "Edge based matching found no result at or above the score threshold. "
+                    + "BestScore=85.689%, RequiredScore=85.689%, BestScoreRaw=0.8568864133803777, ScoreMin=0.8568864133803779, "
+                    + "MatchCount=1, Canny=30..90, Angle=Off, Scale=Off, SearchStep=1, Unique=Margin0.03, Polarity=Same, MaxPoints=300, ROI=0,0,120,100";
+                Require(!tied.Success && tied.ErrorCode == VisionToolErrorCode.MatchingNoResult && tieMatcher.results.Count == 0
+                    && string.Equals(tied.Message, expected, StringComparison.Ordinal),
+                    "A scored refusal with tied percentages must expose both round-trip fractions: " + tied.Message);
+            }
+            finally
+            {
+                CultureInfo.CurrentCulture = previousCulture;
+            }
+        }
+
         private static void TestEdgeMatcherUniqueRecovery()
         {
             using (Mat reference = CreateAutoMPointRepeatedSource())
@@ -2326,6 +2406,132 @@ namespace OpenVisionLab.Inspection.Smoke
             }
         }
 
+        private static void TestCornerConfiguration()
+        {
+            const double relaxedQuality = 0.001;
+            Rect[] rois = { new Rect(4, 3, 56, 56), new Rect(76, 5, 56, 56) };
+            using Mat source = new Mat(64, 136, MatType.CV_8UC1, Scalar.Black);
+            foreach (Rect roi in rois)
+            {
+                Cv2.Rectangle(source, new Rect(roi.X + 8, roi.Y + 8, 10, 10), Scalar.White, Cv2.FILLED);
+                Cv2.Rectangle(source, new Rect(roi.X + 34, roi.Y + 34, 10, 10), Scalar.All(64), Cv2.FILLED);
+            }
+
+            using CornerTool direct = new CornerTool();
+            IOpenCVPropertyBase imageSettings = direct.Configure();
+            Require(imageSettings.NAME == "Corner" && !imageSettings.USE_ROI && !imageSettings.USE_MULTI_ROI,
+                "Typed Corner setup must start with a whole-image region.");
+            imageSettings.USE_MULTI_ROI = true;
+            imageSettings.CvROIS.AddRange(rois);
+
+            VisionPipeline pipeline = new VisionPipeline { SchemaVersion = 1, Name = "Saved Corner" };
+            VisionPipelineStep step = CreatePipelineStep("corner");
+            pipeline.Steps.Add(step);
+            Require(VisionPipelineToolFactory.TryGetDescriptor("contour", out VisionPipelineToolDescriptor contour),
+                "Missing Contour descriptor.");
+            foreach (VisionPipelineParameterDescriptor parameter in contour.Parameters)
+                step.Parameters.Add(parameter.Name, parameter.DefaultValue);
+            step.Parameters["USE_MULTI_ROI"] = "true";
+            step.Parameters["CvROIS"] = "4,3,56,56;76,5,56,56";
+            step.Parameters["CvMASKS"] = "4,3,56,56;76,5,56,56";
+            step.Parameters["MIN_AREA"] = "99999";
+            step.Parameters["EPSILON"] = "0.75";
+            step.Parameters["USE_APPROXPOLYDP"] = "true";
+            string legacyXml = VisionPipelineSerializer.Serialize(pipeline);
+            using CornerTool legacy = Restore(legacyXml);
+            Require(legacy.property is ContourToolProperty saved && saved.MIN_AREA == 99999
+                && saved.USE_APPROXPOLYDP && saved.EPSILON == 0.75 && saved.CvMASKS.Count == 2,
+                "Restoration must still read and validate the compatibility fields.");
+            Require(legacy.MaxCorners == 1000 && legacy.QualityLevel == 0.1 && legacy.MinimumDistancePx == 5d,
+                "Old Corner XML must restore the original detection defaults.");
+            Point2d[] defaults = Detect(direct, 4, 0);
+            Require(Detect(legacy, 4, 0).SequenceEqual(defaults), "Old Corner XML changed the default point order.");
+
+            VisionPipelineStep tuned = CreatePipelineStep("corner_tool");
+            tuned.Parameters["USE_MULTI_ROI"] = step.Parameters["USE_MULTI_ROI"];
+            tuned.Parameters["CvROIS"] = step.Parameters["CvROIS"];
+            pipeline.Steps[0] = tuned;
+            foreach (var item in new[]
+            {
+                (Max: 1000, Quality: relaxedQuality, Distance: 0d, PerRoi: 8, Weak: 4),
+                (Max: 1000, Quality: 0.1, Distance: 0d, PerRoi: 4, Weak: 0),
+                (Max: 1000, Quality: relaxedQuality, Distance: 16d, PerRoi: 2, Weak: 1),
+                (Max: 2, Quality: relaxedQuality, Distance: 0d, PerRoi: 2, Weak: 0),
+                (Max: 1000, Quality: relaxedQuality, Distance: double.MaxValue, PerRoi: 1, Weak: 0)
+            })
+            {
+                Require(ReferenceEquals(imageSettings, direct.Configure(item.Max, item.Quality, item.Distance)),
+                    "Changing Corner controls must preserve the live ROI setup.");
+                Point2d[] expected = Detect(direct, item.PerRoi, item.Weak);
+                tuned.Parameters["MaxCorners"] = item.Max.ToString(CultureInfo.InvariantCulture);
+                tuned.Parameters["QualityLevel"] = item.Quality.ToString("R", CultureInfo.InvariantCulture);
+                tuned.Parameters["MinimumDistancePx"] = item.Distance.ToString("R", CultureInfo.InvariantCulture);
+                using CornerTool restored = Restore(VisionPipelineSerializer.Serialize(pipeline));
+                Require(restored.MaxCorners == item.Max && restored.QualityLevel == item.Quality
+                    && restored.MinimumDistancePx == item.Distance && restored.results.Count == 0,
+                    "Restoring Corner settings must retain the exact values without running detection.");
+                Require(Detect(restored, item.PerRoi, item.Weak).SequenceEqual(expected),
+                    "Restored Corner settings changed the point sequence.");
+            }
+
+            RequireThrows<ArgumentOutOfRangeException>(() => direct.Configure(maxCorners: 0));
+            RequireThrows<ArgumentOutOfRangeException>(() => direct.Configure(qualityLevel: double.NaN));
+            RequireThrows<ArgumentOutOfRangeException>(() => direct.Configure(minimumDistancePx: double.PositiveInfinity));
+            Require(direct.QualityLevel == relaxedQuality && direct.MinimumDistancePx == double.MaxValue,
+                "Invalid direct settings must leave the previous settings intact.");
+
+            foreach (var item in new[]
+            {
+                ("MaxCorners", "-1"), ("MaxCorners", ""), ("QualityLevel", "1.01"),
+                ("QualityLevel", "0"), ("QualityLevel", "NaN"), ("MinimumDistancePx", "-0.5"),
+                ("MinimumDistancePx", "Infinity"), ("MimimumDistancePx", "5"), ("EPSILON", "NaN"),
+                ("MIN_WIDTH", ""), ("DetectMode", "987"), ("DrawColor", "wrong"), ("USE_DRAW_IMAGE", "1")
+            })
+            {
+                VisionPipeline invalid = VisionPipelineSerializer.Deserialize(legacyXml);
+                invalid.Steps[0].Parameters[item.Item1] = item.Item2;
+                ArgumentException failure = RequireThrows<ArgumentException>(() =>
+                {
+                    using CornerTool unused = Restore(VisionPipelineSerializer.Serialize(invalid));
+                });
+                Require(failure.Message.Contains(item.Item1, StringComparison.OrdinalIgnoreCase),
+                    "Corner recipe validation must identify the invalid parameter.");
+            }
+
+            using Mat blank = new Mat(source.Size(), source.Type(), Scalar.Black);
+            using VisionToolResult missing = direct.Execute(blank);
+            Require(!missing.Success && missing.ErrorCode == VisionToolErrorCode.CornerNoResult
+                && missing.Exception == null && direct.results.Count == 0, "Corner must clear points on a blank frame.");
+            direct.Configure();
+            Require(Detect(direct, 4, 0).SequenceEqual(defaults) && Detect(direct, 4, 0).SequenceEqual(defaults),
+                "Restoring default Corner controls and repeating detection must reproduce the original points.");
+
+            CornerTool Restore(string xml)
+            {
+                VisionPipeline restored = VisionPipelineSerializer.Deserialize(xml);
+                return (CornerTool)VisionPipelineBlobToolFactory.Create(restored.Steps.Single());
+            }
+
+            Point2d[] Detect(CornerTool tool, int perRoi, int weakPerRoi)
+            {
+                using VisionToolResult result = tool.Execute(source);
+                Require(result.Success && tool.results.Count == perRoi * rois.Length,
+                    $"Expected {perRoi} corners per ROI, found {tool.results.Count} total: {result.Message}");
+                for (int i = 0; i < rois.Length; i++)
+                {
+                    Rect roi = rois[i];
+                    CornerResult[] region = tool.results.Skip(i * perRoi).Take(perRoi).ToArray();
+                    Require(region.All(point => point.Center.X >= roi.X && point.Center.X < roi.Right
+                        && point.Center.Y >= roi.Y && point.Center.Y < roi.Bottom
+                        && point.Area == 0d && point.Bounding.Width == 1 && point.Bounding.Height == 1),
+                        "Corner points must retain global coordinates, ROI order and point geometry.");
+                    Require(region.Count(point => point.Center.X >= roi.X + 30) == weakPerRoi,
+                        "Corner controls must select the expected strong and weak features.");
+                }
+                return tool.results.Select(point => point.Center).ToArray();
+            }
+        }
+
         private static void TestVisionPipelineResourceOwnership()
         {
             VisionPipeline pipeline = new VisionPipeline { Name = "Ownership fixture" };
@@ -3114,12 +3320,13 @@ namespace OpenVisionLab.Inspection.Smoke
                 "mean",
                 "qrcode",
                 "rotatedCaliper",
+                "grayRegionStatistics",
                 "blob"
             };
-            Require(VisionPipelineToolFactory.Descriptors.Count == 16,
-                "The base Vision2D descriptor catalog must contain its 16 owned Tools.");
+            Require(VisionPipelineToolFactory.Descriptors.Count == expectedToolTypes.Length - 1,
+                "The base Vision2D descriptor catalog must contain all owned Tools.");
             Require(VisionPipelineBlobToolFactory.Descriptors.Select(item => item.ToolType).SequenceEqual(expectedToolTypes),
-                "The Blob composite descriptor catalog does not contain the exact 17-Tool contract.");
+                "The Blob composite descriptor catalog differs from the ordered Tool contract.");
 
             foreach (VisionPipelineToolDescriptor descriptor in VisionPipelineBlobToolFactory.Descriptors)
             {
@@ -3171,6 +3378,15 @@ namespace OpenVisionLab.Inspection.Smoke
                         nameof(EdgeBasedTemplateMatchingTool.PoseMatchMinRelativeScaleDifference)
                     })
                         writableProperties.Add(name, typeof(EdgeBasedTemplateMatchingTool).GetProperty(name));
+                }
+                if (descriptor.ToolTypeName == typeof(CornerTool).FullName)
+                {
+                    // Only ROI, preprocessing and the controls passed to CornerTool.Configure belong in the catalog.
+                    writableProperties.Remove(nameof(IOpenCVPropertyBase.NAME));
+                    writableProperties.Remove(nameof(IOpenCVPropertyBase.PIXELPERMM));
+                    writableProperties.Remove(nameof(IOpenCVPropertyBase.CvMASKS));
+                    foreach (string name in new[] { nameof(CornerTool.MaxCorners), nameof(CornerTool.QualityLevel), nameof(CornerTool.MinimumDistancePx) })
+                        writableProperties.Add(name, typeof(CornerTool).GetProperty(name));
                 }
                 Require(writableProperties.Keys.OrderBy(item => item).SequenceEqual(
                     descriptor.Parameters.Select(item => item.Name).OrderBy(item => item)),

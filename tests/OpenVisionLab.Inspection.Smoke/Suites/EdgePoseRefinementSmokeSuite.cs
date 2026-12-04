@@ -5,7 +5,6 @@ using System.Linq;
 using System.Reflection;
 using System.Security.Cryptography;
 using System.Threading;
-using System.Threading.Tasks;
 using OpenCvSharp;
 using OpenVisionLab.Compute;
 using OpenVisionLab.Vision2D;
@@ -363,41 +362,41 @@ namespace OpenVisionLab.Inspection.Smoke
             using Mat template = CreateTemplate();
             using Mat source = CreateSource(template, 2.5D, 1.025D);
             using EdgeBasedTemplateMatchingTool tool = CreateTool(template, true);
-            using CancellationTokenSource cancellation = new CancellationTokenSource();
-            using CancellationTokenSource stopObserver = new CancellationTokenSource();
-            using ManualResetEventSlim ready = new ManualResetEventSlim(false);
-            System.Reflection.FieldInfo diagnosticField = typeof(EdgeBasedTemplateMatchingTool).GetField("candidateDiagnostics", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
-            System.Reflection.PropertyInfo attemptProperty = diagnosticField.FieldType.GetProperty("PoseRefinementAttemptCount");
-            // Observe the native attempt boundary during public Execute; no private execution or state mutation is used.
-            Task observer = Task.Run(() =>
+            byte expectedSourcePixel = source.At<byte>(0, 0);
+            byte expectedTemplatePixel = template.At<byte>(0, 0);
+            using (VisionToolResult initial = tool.Execute(source))
             {
-                ready.Set();
-                while (!stopObserver.IsCancellationRequested)
-                {
-                    object diagnostics = diagnosticField.GetValue(tool);
-                    if ((int)attemptProperty.GetValue(diagnostics) > 0)
-                    {
-                        cancellation.Cancel();
-                        return;
-                    }
-                    Thread.Yield();
-                }
-            });
+                Require(initial.Success && tool.results.Count == 1 && !tool.imageResult.Empty()
+                    && initial.Metrics["PoseRefinement.AttemptCount"] > 0D,
+                    "The initial execution must publish a match and image after attempting native refinement.");
+            }
+
+            using CancellationTokenSource cancellation = new CancellationTokenSource();
+            int completedAttempts = 0;
+            tool.PoseRefinementAttemptCompleted = () =>
+            {
+                completedAttempts++;
+                cancellation.Cancel();
+            };
             OperationCanceledException canceled;
             try
             {
-                Require(ready.Wait(TimeSpan.FromSeconds(5)), "The isolated cancellation observer did not start.");
                 canceled = RequireThrows<OperationCanceledException>(() => { using VisionToolResult unused = tool.Execute(source, cancellation.Token); });
             }
             finally
             {
-                stopObserver.Cancel();
-                observer.GetAwaiter().GetResult();
+                tool.PoseRefinementAttemptCompleted = null;
             }
-            Require(canceled.CancellationToken == cancellation.Token && tool.results.Count == 0 && !source.IsDisposed && !template.IsDisposed,
-                "Cancellation at a native attempt must preserve the caller token and images without publishing partial rows.");
+
+            Require(completedAttempts == 1 && canceled.CancellationToken == cancellation.Token,
+                "Cancellation must follow one native attempt and preserve the caller token.");
+            Require(tool.results.Count == 0 && tool.imageResult.Empty(),
+                "Native cancellation must clear the previously published match and image.");
+            Require(!source.IsDisposed && !template.IsDisposed && source.At<byte>(0, 0) == expectedSourcePixel
+                && template.At<byte>(0, 0) == expectedTemplatePixel, "Native cancellation must preserve readable caller-owned images.");
             using VisionToolResult recovered = tool.Execute(source);
-            Require(recovered.Success && Math.Abs(tool.results.Single().Angle - 2.5D) < 0.15D, "The native cancellation path must release temporary matrices and recover on the same instance.");
+            Require(recovered.Success && tool.results.Count == 1 && Math.Abs(tool.results[0].Angle - 2.5D) < 0.15D,
+                "The native cancellation path must release temporary matrices and recover on the same instance.");
         }
 
         private static void TestTeachingReplay()

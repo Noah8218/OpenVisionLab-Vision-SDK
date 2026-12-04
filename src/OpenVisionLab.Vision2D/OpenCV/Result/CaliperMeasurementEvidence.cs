@@ -27,13 +27,19 @@ namespace OpenVisionLab.Vision2D.Result
         public int ValidSamples { get; }
         public int ValidProfileBins { get; }
         public CaliperStationStatus Status { get; }
-        /// <summary>Forward-gradient peak coordinate in sample-index units (j+0.5).</summary>
+        /// <summary>Peak between scan-profile bins j and j+1, in sample-index units (j+0.5).</summary>
         public double? RawPeakPosition { get; }
         /// <summary>Parabolic offset in sample-index units, bounded to [-0.5,0.5].</summary>
         public double? SubpixelOffset { get; }
-        /// <summary>Signed adjacent intensity difference at the selected raw peak.</summary>
+        /// <summary>Signed forward minus backward mean intensity at the selected raw peak, before polarity adjustment. A one-bin flank gives the signed adjacent intensity difference.</summary>
         public double? Contrast { get; }
+        /// <summary>Scaled median absolute deviation of observed signed flank contrasts when noise adaptation is enabled.</summary>
+        public double? ContrastNoiseEstimate { get; internal set; }
+        /// <summary>Actual positive contrast threshold for this station, or null when support is insufficient.</summary>
+        public double? EffectiveMinimumContrast { get; internal set; }
         public Point2d? EdgePoint { get; }
+        /// <summary>Optional scan evidence retained when the calling tool enabled CaptureStationProfiles.</summary>
+        public CaliperStationProfile Profile { get; internal set; }
     }
 
     /// <summary>Input-pixel line: Normal dot point = SignedDistance. Unit normal has positive Y, or positive X when Y is zero.</summary>
@@ -62,8 +68,9 @@ namespace OpenVisionLab.Vision2D.Result
     {
         internal CaliperMeasurementEvidence(Size size, CaliperShape shape, CaliperStationEvidence[] stations, int[] used, int[] excluded,
             CaliperLineGeometry line, CaliperCircleGeometry circle, double? rms, double? max, double? coverage, double? gap,
-            CaliperAcceptance acceptance, string reason)
+            CaliperAcceptance acceptance, string reason, double conditioningEpsilon)
         {
+            ConditioningEpsilon = conditioningEpsilon;
             InputImageSize = size; Shape = shape; Stations = new ReadOnlyCollection<CaliperStationEvidence>(stations.ToArray());
             OriginalPointIds = new ReadOnlyCollection<int>(stations.Where(s => s.EdgePoint.HasValue).Select(s => s.StationId).ToArray());
             UsedPointIds = new ReadOnlyCollection<int>(used.ToArray()); ExcludedPointIds = new ReadOnlyCollection<int>(excluded.ToArray());
@@ -75,6 +82,7 @@ namespace OpenVisionLab.Vision2D.Result
         public bool MeasurementEstablished => Line != null || Circle != null;
         public CaliperAcceptance Acceptance { get; }
         public string Reason { get; }
+        internal double ConditioningEpsilon { get; }
         public IReadOnlyList<CaliperStationEvidence> Stations { get; }
         public IReadOnlyList<int> OriginalPointIds { get; }
         public IReadOnlyList<int> UsedPointIds { get; }
@@ -85,5 +93,23 @@ namespace OpenVisionLab.Vision2D.Result
         public double? MaxResidual { get; }
         public double? CircleCoverageDegrees { get; }
         public double? MaximumCircleGapDegrees { get; }
+
+        // Inclusive range of retained edge observations, in the fitted line's local tangent coordinate.
+        internal bool SupportsLineCoordinate(double along)
+        {
+            double tx = -Line.NormalY, ty = Line.NormalX;
+            double minimum = double.PositiveInfinity, maximum = double.NegativeInfinity;
+            foreach (int stationId in UsedPointIds)
+            {
+                Point2d edge = Stations[stationId].EdgePoint.Value;
+                double projected = (edge.X - Line.CenterX) * tx + (edge.Y - Line.CenterY) * ty;
+                minimum = Math.Min(minimum, projected);
+                maximum = Math.Max(maximum, projected);
+            }
+            double magnitude = Math.Max(1, Math.Max(Math.Max(Math.Abs(Line.CenterX), Math.Abs(Line.CenterY)),
+                Math.Max(Math.Abs(minimum), Math.Abs(maximum))));
+            double roundoff = 8 * 2.2204460492503131e-16 * magnitude;
+            return along >= minimum - roundoff && along <= maximum + roundoff;
+        }
     }
 }

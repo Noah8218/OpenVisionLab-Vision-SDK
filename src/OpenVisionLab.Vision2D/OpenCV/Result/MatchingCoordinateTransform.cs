@@ -1,5 +1,7 @@
 using OpenCvSharp;
 using System;
+using System.Linq;
+using System.Threading;
 
 namespace OpenVisionLab.Vision2D.Result
 {
@@ -99,6 +101,79 @@ namespace OpenVisionLab.Vision2D.Result
                 TransformPoint(new Point2d(right, bottom)),
                 TransformPoint(new Point2d(referenceRoi.X, bottom))
             };
+        }
+
+        /// <summary>Rasterizes a continuous reference rectangle into a caller-owned Gray8 mask for the specified
+        /// source-image window. A pixel is 255 when its center maps into [left,right) × [top,bottom), otherwise zero.
+        /// The returned matrix starts at the window origin. Clipping never moves or rescales the fixture.</summary>
+        public Mat CreateRoiMask(Rect2d referenceRoi, Rect sourceWindow, CancellationToken cancellationToken = default(CancellationToken))
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (sourceWindow.X < 0 || sourceWindow.Y < 0 || sourceWindow.Width <= 0 || sourceWindow.Height <= 0 ||
+                (long)sourceWindow.X + sourceWindow.Width > int.MaxValue || (long)sourceWindow.Y + sourceWindow.Height > int.MaxValue)
+                throw new ArgumentOutOfRangeException(nameof(sourceWindow));
+            Point2d[] corners = TransformRoi(referenceRoi);
+            double left = Math.Max(sourceWindow.X, Math.Floor(corners.Min(p => p.X)));
+            double right = Math.Min(sourceWindow.Right - 1, Math.Ceiling(corners.Max(p => p.X)));
+            double top = Math.Max(sourceWindow.Y, Math.Floor(corners.Min(p => p.Y)));
+            double bottom = Math.Min(sourceWindow.Bottom - 1, Math.Ceiling(corners.Max(p => p.Y)));
+            var mask = new Mat(sourceWindow.Height, sourceWindow.Width, MatType.CV_8UC1, Scalar.Black);
+            try
+            {
+                if (left > right || top > bottom) return mask;
+                bool Inside(int x, int y)
+                {
+                    Point2d p = InverseTransformPoint(new Point2d(x, y));
+                    return p.X >= referenceRoi.X && p.X < referenceRoi.X + referenceRoi.Width &&
+                        p.Y >= referenceRoi.Y && p.Y < referenceRoi.Y + referenceRoi.Height;
+                }
+                int Boundary(int low, int high, int y, bool end)
+                {
+                    // Both inverse coordinates are monotone along a source row. Entry requires
+                    // crossing both near limits; exit requires crossing either far limit.
+                    while (low < high)
+                    {
+                        int mid = low + (high - low) / 2;
+                        Point2d p = InverseTransformPoint(new Point2d(mid, y));
+                        bool reached;
+                        if (end)
+                            reached = (cos >= 0 ? p.X >= referenceRoi.X + referenceRoi.Width : p.X < referenceRoi.X) ||
+                                (sin >= 0 ? p.Y >= referenceRoi.Y + referenceRoi.Height : p.Y < referenceRoi.Y);
+                        else
+                            reached = (cos >= 0 ? p.X >= referenceRoi.X : p.X < referenceRoi.X + referenceRoi.Width) &&
+                                (sin >= 0 ? p.Y >= referenceRoi.Y : p.Y < referenceRoi.Y + referenceRoi.Height);
+                        if (reached) high = mid;
+                        else low = mid + 1;
+                    }
+                    return low;
+                }
+                for (int y = (int)top; y <= (int)bottom; y++)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    // A similarity preserves convexity, so a horizontal line intersects in at most one interval.
+                    int first = (int)left, last = (int)right;
+                    // Short rows cost less to trim directly, notably for a narrow near-vertical fixture.
+                    if (last - first <= 64)
+                    {
+                        while (first <= last && !Inside(first, y)) first++;
+                        while (last >= first && !Inside(last, y)) last--;
+                    }
+                    else
+                    {
+                        if (!Inside(first, y)) first = Boundary(first, last + 1, y, false);
+                        if (first <= last && !Inside(last, y)) last = Boundary(first, last + 1, y, true) - 1;
+                    }
+                    if (first <= last)
+                        Cv2.Line(mask, new Point(first - sourceWindow.X, y - sourceWindow.Y),
+                            new Point(last - sourceWindow.X, y - sourceWindow.Y), Scalar.White);
+                }
+                return mask;
+            }
+            catch
+            {
+                mask.Dispose();
+                throw;
+            }
         }
 
         private static MatchingCoordinateTransform FromPoses(

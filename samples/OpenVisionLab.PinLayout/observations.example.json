@@ -1,0 +1,19 @@
+{
+  "imageFrame": "Current connector image",
+  "fixturePoses": [
+    { "referenceAnchorPx": { "x": 0, "y": 0 }, "imageAnchorPx": { "x": 12, "y": -5 }, "angleDegrees": 0, "scale": 1 }
+  ],
+  "bodies": [
+    { "id": "obs-right", "x": 102, "y": 15 },
+    { "id": "obs-shift", "x": 64, "y": 15 },
+    { "id": "obs-left", "x": 22, "y": 15 },
+    { "id": "obs-bend", "x": 82, "y": 15 }
+  ],
+  "tips": [
+    { "id": "obs-left", "x": 22, "y": 7 },
+    { "id": "obs-bend", "x": 84.5, "y": 7 },
+    { "id": "obs-shift", "x": 64, "y": 7 },
+    { "id": "obs-right", "x": 102, "y": 7 }
+  ],
+  "checkedEmptySiteIds": ["P02"]
+}

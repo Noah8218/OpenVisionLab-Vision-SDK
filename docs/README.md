@@ -45,6 +45,11 @@ Project references (arrow means depends on): `Vision2D -> Core + Compute`;
 Vision3D depends on Compute. Core and Compute have no project references. Project files own target frameworks
 and required runtime dependencies.
 
+Use the [measurement demo](../samples/OpenVisionLab.MeasurementDemo/README.md) to
+generate synthetic slot, corner and planar-calibration results. The
+[slot-width guide](../samples/OpenVisionLab.FirstInspection/SLOT_FIRST_USE.ko.md)
+covers teaching, restoring and inspecting a recipe.
+
 ## Current verification entry points
 
 ```powershell

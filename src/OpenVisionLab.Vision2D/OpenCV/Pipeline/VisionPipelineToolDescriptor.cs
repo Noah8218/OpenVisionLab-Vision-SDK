@@ -72,6 +72,19 @@ namespace OpenVisionLab.Vision2D.Pipeline
             IEnumerable<string> aliases,
             IEnumerable<VisionPipelineParameterDescriptor> parameters,
             IEnumerable<VisionPipelineArtifactDescriptor> artifacts)
+            : this(toolType, toolTypeName, propertyTypeName, packageId, aliases, parameters, artifacts, null)
+        {
+        }
+
+        internal VisionPipelineToolDescriptor(
+            string toolType,
+            string toolTypeName,
+            string propertyTypeName,
+            string packageId,
+            IEnumerable<string> aliases,
+            IEnumerable<VisionPipelineParameterDescriptor> parameters,
+            IEnumerable<VisionPipelineArtifactDescriptor> artifacts,
+            IEnumerable<string> compatibilityParameterNames)
         {
             ToolType = toolType;
             ToolTypeName = toolTypeName;
@@ -80,6 +93,7 @@ namespace OpenVisionLab.Vision2D.Pipeline
             Aliases = ReadOnly(aliases);
             Parameters = ReadOnly(parameters);
             Artifacts = ReadOnly(artifacts);
+            CompatibilityParameterNames = ReadOnly(compatibilityParameterNames);
         }
 
         public string ToolType { get; }
@@ -89,6 +103,7 @@ namespace OpenVisionLab.Vision2D.Pipeline
         public IReadOnlyList<string> Aliases { get; }
         public IReadOnlyList<VisionPipelineParameterDescriptor> Parameters { get; }
         public IReadOnlyList<VisionPipelineArtifactDescriptor> Artifacts { get; }
+        internal IReadOnlyList<string> CompatibilityParameterNames { get; }
 
         private static ReadOnlyCollection<T> ReadOnly<T>(IEnumerable<T> values)
         {

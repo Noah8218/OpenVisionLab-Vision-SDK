@@ -35,6 +35,7 @@ namespace OpenVisionLab.Inspection.Smoke
             yield return new SmokeCase("Connected region fill height preserves reference-surface residuals and per-region gates", TestConnectedRegionFillHeight);
             yield return new SmokeCase("Connected region fill height fails closed on invalid inputs", TestConnectedRegionFillHeightInvalidInput);
             yield return new SmokeCase("Height-map region statistics preserve row-major aggregation", TestHeightMapRegionStatistics);
+            yield return new SmokeCase("Height-map region statistics distinguish temporary and final sum overflow", TestHeightMapRegionStatisticsExtremeSums);
             yield return new SmokeCase("Height-map region statistics reject overflowing region bounds", TestHeightMapRegionStatisticsOverflowingBounds);
             yield return new SmokeCase("Completeness Grid preserves reference-relative cell decisions", TestCompletenessGridInspection);
             yield return new SmokeCase("Mask-aware Completeness excludes unselected cells", TestMaskAwareCompletenessGridInspection);
@@ -741,6 +742,19 @@ namespace OpenVisionLab.Inspection.Smoke
             RequireApproximately(result.Sum, 24.0, 0.0, "Unexpected region sum.");
             RequireApproximately(result.Mean, 6.0, 0.0, "Unexpected region mean.");
             RequireApproximately(result.FiniteCoverageRatio, 1.0, 0.0, "Unexpected region coverage.");
+        }
+
+        private static void TestHeightMapRegionStatisticsExtremeSums()
+        {
+            var tool = new HeightMapRegionStatisticsTool();
+            double largest = double.MaxValue;
+            var recovered = tool.Execute(1, 3, new[] { largest, largest, -largest }, new HeightGridRegion(0, 0, 1, 3));
+            Require(recovered.Success && recovered.Sum == largest && recovered.Mean == largest / 3,
+                "A temporary overflow must not invalidate the representable final sum and mean.");
+
+            var overflow = tool.Execute(1, 2, new[] { largest, largest }, new HeightGridRegion(0, 0, 1, 2));
+            Require(!overflow.Success && !overflow.HasFiniteSamples && double.IsNaN(overflow.Mean),
+                "An unrepresentable final region sum must preserve the controlled failure contract.");
         }
 
         private static void TestHeightMapRegionStatisticsOverflowingBounds()

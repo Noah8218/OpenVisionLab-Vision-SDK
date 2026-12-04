@@ -293,8 +293,12 @@ using (VisionPipelineContext canceledPipelineContext = new VisionPipelineContext
     }
 }
 
-if (VisionPipelineToolFactory.Descriptors.Count != 16
-    || VisionPipelineBlobToolFactory.Descriptors.Count != 17
+// This consumer also validates retained packages that predate gray ROI statistics.
+bool hasGrayStatistics = VisionPipelineToolFactory.TryGetDescriptor("grayRegionStatistics", out VisionPipelineToolDescriptor grayDescriptor);
+int baseToolCount = hasGrayStatistics ? 17 : 16;
+if (VisionPipelineToolFactory.Descriptors.Count != baseToolCount
+    || VisionPipelineBlobToolFactory.Descriptors.Count != baseToolCount + 1
+    || (hasGrayStatistics && grayDescriptor.PackageId != "OpenVisionLab.Vision2D")
     || !VisionPipelineToolFactory.TryGetDescriptor("QrCodeTool", out VisionPipelineToolDescriptor qrDescriptor)
     || qrDescriptor.ToolType != "qrcode"
     || qrDescriptor.PackageId != "OpenVisionLab.Vision2D"

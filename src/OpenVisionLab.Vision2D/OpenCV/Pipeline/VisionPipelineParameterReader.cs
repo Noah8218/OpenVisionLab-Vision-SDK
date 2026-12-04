@@ -25,6 +25,7 @@ namespace OpenVisionLab.Vision2D.Pipeline
             HashSet<string> allowed = new HashSet<string>(
                 descriptor.Parameters.Select(parameter => parameter.Name),
                 StringComparer.OrdinalIgnoreCase);
+            allowed.UnionWith(descriptor.CompatibilityParameterNames);
             HashSet<string> seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             if (parameters != null)
             {

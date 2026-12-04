@@ -29,6 +29,8 @@ namespace OpenVisionLab.Vision2D.Tool
     /// <summary>Immutable base-scale model snapshot. Source identity is caller-declared. Owns no native image or file.</summary>
     public sealed class EdgeTemplateModelArtifact
     {
+        private string canonicalSha256;
+
         internal EdgeTemplateModelArtifact(string sourceId, string learningParameters, int width, int height, int sourceChannels,
             double centerX, double centerY, int rawPointCount, EdgeTemplateModelPoint[] points,
             byte[] sourcePixels, byte[] preparedPixels, CancellationToken cancellationToken)
@@ -97,6 +99,18 @@ namespace OpenVisionLab.Vision2D.Tool
         public IReadOnlyList<byte> PreparedPixels { get; }
         internal byte[] SourceBytes { get; }
         internal byte[] PreparedBytes { get; }
+        internal string GetCanonicalSha256(CancellationToken cancellationToken)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            string cached = Volatile.Read(ref canonicalSha256);
+            if (cached != null) return cached;
+            byte[] bytes = EdgeTemplateModelArtifactCodec.Encode(this, cancellationToken);
+            using (var sha = SHA256.Create())
+                cached = BitConverter.ToString(sha.ComputeHash(bytes)).Replace("-", string.Empty);
+            cancellationToken.ThrowIfCancellationRequested();
+            return Interlocked.CompareExchange(ref canonicalSha256, cached, null) ?? cached;
+        }
+
         private static bool Finite(double value) => !double.IsNaN(value) && !double.IsInfinity(value);
     }
 

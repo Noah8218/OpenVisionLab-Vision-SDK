@@ -446,3 +446,172 @@ owns its output image snapshot. `VisionToolResult`, `VisionPipelineContext`, and
 finalization after successful disposal. Windows x64 is the supported native runtime.
 
 [2D and 3D SDK documentation](https://github.com/Noah8218/OpenVisionLab-Vision-SDK#2d-quick-start)
+
+## Corner detection
+
+```csharp
+using var corner = new CornerTool();
+var imageSettings = corner.Configure(maxCorners: 20, qualityLevel: 0.2, minimumDistancePx: 8);
+imageSettings.USE_ROI = true;
+imageSettings.CvROI = new Rect(24, 16, 100, 80);
+using var result = corner.Execute(source);
+```
+
+`MaxCorners` is a positive limit per ROI. The full image counts as one region when
+ROI selection is off. `QualityLevel` sets the minimum relative Harris response
+in each region and accepts values in `(0, 1]`. `MinimumDistancePx` controls spacing
+before subpixel refinement and accepts finite nonnegative pixel distances. Zero
+disables the spacing filter. Calling `Configure()` restores the original
+detection defaults of 1000, 0.1 and 5 px while preserving the current ROI and preprocessing.
+
+Use `MaxCorners`, `QualityLevel` and `MinimumDistancePx` as parameter keys in a
+`corner` pipeline step. Saved settings that omit these keys use the same defaults.
+The factory still reads and validates the former contour and unused common keys
+in existing XML. The catalog lists the settings that govern corner detection.
+
+## Teach a planar calibration and measure in millimeters
+
+Pair each known board XY coordinate in millimeters with its matching
+distorted pixel center using `new PlanarCalibrationCorrespondence(boardSiteMm, observedPixel)`.
+Use the same native image size, camera geometry, focus, and zoom throughout.
+Use each capture once. Teach intrinsics from at least three distinguishable
+board tilts with four or more well-spread marks per view.
+Across the intrinsic views, twice the point count must exceed six times
+the view count plus six. Four views with four marks each can suffice when the
+tilts and radial coverage independently constrain the fit. Provide at least
+four projectively independent marks on the working plane. That view can be
+one of the intrinsic views.
+
+The example accepts matched points from the host and measures between two
+original pixel centers on the working plane. The host can store the
+constructor values shown in the example and restore the mapping for later
+measurements with the same setup.
+
+```csharp
+using System;
+using System.Collections.Generic;
+using System.Threading;
+using OpenCvSharp;
+using OpenVisionLab.Vision2D.Result;
+
+public static class PlanarTeachingExample
+{
+    public static PlanarCalibrationTeachingResult TeachAndMeasure(
+        Size nativeSize, IReadOnlyList<IReadOnlyList<PlanarCalibrationCorrespondence>> tiltedViews,
+        IReadOnlyList<PlanarCalibrationCorrespondence> workingPlane,
+        Point2d firstPixel, Point2d secondPixel, CancellationToken cancellationToken)
+    {
+        var taught = PlanarCalibrationTeaching.Teach(nativeSize, tiltedViews, workingPlane, cancellationToken);
+        PlanarCalibrationStatus status = taught.Calibration.MeasureDistanceMillimeters(firstPixel, secondPixel, out var distanceMm);
+        if (status == PlanarCalibrationStatus.Measured)
+            Console.WriteLine($"{distanceMm.Value:F3} mm");
+        else
+            Console.WriteLine(status);
+        return taught;
+    }
+
+    public static PlanarPixelCalibration Restore(PlanarCalibrationTeachingResult taught)
+    {
+        return new PlanarPixelCalibration(taught.Calibration.ImageSize, taught.PrincipalPointPx,
+            taught.FocalLengthPx, taught.K1, taught.K2, taught.MaximumIdealRadius,
+            taught.IdealPixelToMillimeters, taught.Calibration.ValidPixelHull);
+    }
+}
+```
+
+`ReprojectionRmsPx` uses the intrinsic fit sites. `WorkingPlaneFitRmsMm`
+uses the working-plane fit sites. Both residuals are resubstitution results.
+For measurement qualification, use independent locations and reference
+lengths spanning the intended working footprint. Measurements outside the
+observed working-plane hull return `OutsideCalibratedDomain` with an absent
+value, even for pixels inside the image.
+
+The fit uses zero skew, zero tangential distortion and the first two radial
+terms. Supply original pixel centers before undistortion, cropping or
+resizing. The OpenCV camera binding uses single-precision point coordinates.
+The SDK normalizes board coordinates for fitting and rejects collapsed sites
+and original observations whose conversion loses more than 1/256 px on an
+axis. Capture materially different tilts and cover a range of radii across
+the image so the intrinsic parameters can be distinguished.
+
+Null top-level inputs throw `ArgumentNullException`, a nonpositive image
+size throws `ArgumentOutOfRangeException`, and invalid or numerically
+unusable correspondences throw `ArgumentException` with the affected
+argument name. Cancellation throws `OperationCanceledException` with the
+supplied token. Each in-progress native call finishes before cancellation
+is observed. After a refusal or cancellation, call `Teach` again with
+corrected observations or a fresh token.
+
+## Width through two fitted edges
+
+`CaliperSectionWidth.Measure` takes two quality-accepted line fits from the same
+image, the section center and direction in original image pixels, and a maximum
+angle between the edges in degrees. Supply the fits in the order encountered
+along the section direction. The method checks each intersection against the
+extent of the edge samples used by that fit.
+
+```csharp
+var width = CaliperSectionWidth.Measure(left.CaliperMeasurement,
+    right.CaliperMeasurement, sectionCenter, leftToRight, maximumParallelAngleDegrees);
+if (width.IsMeasured)
+    Console.WriteLine($"{width.WidthPx.Value:F3} px");
+else
+    Console.WriteLine($"{width.Status} (edge {width.RejectedEdge})");
+```
+
+Import `OpenVisionLab.Vision2D.Result`. Both intersections and the width are
+absent on rejection. The caller owns source-frame identity, pose registration,
+calibration and the final tolerance decision. This result measures the specified
+cross section. A minimum-width inspection across the entire part needs more
+than one cross section.
+
+To limit interpolation through missing stations, call the overload with
+`maximumSupportDistancePx`. It checks each intersection against the nearest
+retained **observed point** in the input image. A local rejection reports the
+edge index and both distances while leaving the width and intersections absent.
+Choose the bound using sampling pitch, visible geometry and the intended measurement.
+
+## Choose a supported edge pair
+
+Use `CaliperEdgePairSelection.Select` when either taught boundary has more
+than one plausible line fit. Build each boundary's candidate list with
+`RotatedCaliperTool.Measure` and quality evaluation enabled. For example, run
+`Strongest`, `First` and `Last` with the same taught station geometry and
+supply the resulting observations for that boundary. Pass both lists and the
+directed section in one registered input-pixel frame.
+
+```csharp
+using System.Collections.Generic;
+using System.Threading;
+using OpenCvSharp;
+using OpenVisionLab.Vision2D.Result;
+
+public static class SupportedSectionExample
+{
+    public static CaliperEdgePairSelection Select(
+        IReadOnlyList<CaliperMeasurementEvidence> first,
+        IReadOnlyList<CaliperMeasurementEvidence> second,
+        Point2d sectionCenter, Point2d firstToSecond,
+        double maximumParallelAngleDegrees, double maximumSupportDistancePx,
+        double equivalentIntersectionPx, CancellationToken cancellationToken = default)
+    {
+        return CaliperEdgePairSelection.Select(first, second, sectionCenter, firstToSecond,
+            maximumParallelAngleDegrees, maximumSupportDistancePx, equivalentIntersectionPx, cancellationToken);
+    }
+}
+```
+
+`Measured` gives the chosen candidate indices and a `Measurement` with two
+supported intersections and `WidthPx`. `NoSupportedPair` means no pair met
+the fit-quality and section geometry limits. `Ambiguous` means no measured
+pair explains every other supported pair. Either refusal leaves
+`Measurement` and both indices unset.
+
+A pair explains a competing pair when both corresponding fits retain all
+of its exact station observations, the shared observations bracket the section
+within the local support limit, and both corresponding intersections agree
+within `equivalentIntersectionPx`. Repeated pairs with identical retained
+observations are counted once. Set the angle and pixel limits for the taught
+section. Apply any calibrated conversion and inspection tolerance in the host
+after a measurement is established. Pass a cancellation token to interrupt
+qualification or pair comparison.

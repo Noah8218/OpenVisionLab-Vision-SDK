@@ -17,6 +17,11 @@ namespace OpenVisionLab.Vision2D.Result
 
         public int Index { get; set; } = 0;
 
+        /// <summary>Measures a snapshot of the currently returned Contours vertices as a single closed boundary in source pixels.</summary>
+        /// <remarks>The returned boundary can be approximated. Its calculated area is independent of this result's extraction-time Area.
+        /// A hole contour is interpreted as its own ring. Degenerate or self-intersecting rings yield false and null.</remarks>
+        public bool TryGetGeometry(out ContourGeometry geometry) => ContourGeometry.TryCreate(Contours, out geometry);
+
         public ContourResult(int index, double Area, OpenCvSharp.Point2d Center, Rect rt, OpenCvSharp.Point[] Contours, double dAngle = 0.0D)
         {
             this.Index = index;

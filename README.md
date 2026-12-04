@@ -2,7 +2,7 @@
 
 Use 2D inspection tools and height-map / full-XYZ 3D algorithms in your own C# application.
 
-[![Source v3.3.0](https://img.shields.io/badge/source-v3.3.0-blue)](Directory.Build.props) [![Libraries .NET Standard 2.0](https://img.shields.io/badge/libraries-.NET_Standard_2.0-512BD4)](src/OpenVisionLab.Vision3D/OpenVisionLab.Vision3D.csproj) [![Native runtime Windows x64](https://img.shields.io/badge/native_runtime-Windows_x64-0078D6)](src/OpenVisionLab.Core/OpenVisionLab.Core.csproj)
+[![Source v3.4.0](https://img.shields.io/badge/source-v3.4.0-blue)](Directory.Build.props) [![Libraries .NET Standard 2.0](https://img.shields.io/badge/libraries-.NET_Standard_2.0-512BD4)](src/OpenVisionLab.Vision3D/OpenVisionLab.Vision3D.csproj) [![Native runtime Windows x64](https://img.shields.io/badge/native_runtime-Windows_x64-0078D6)](src/OpenVisionLab.Core/OpenVisionLab.Core.csproj)
 
 **English** · [한국어](README.ko.md)
 
@@ -46,18 +46,17 @@ The caller owns `source`; the result owns its output image. Dispose both and the
    [3D quick start](docs/sdk-reference.md#3d-quick-start). Check errors, metrics,
    units and ownership before connecting the result to your application's judgment.
 
-This checkout's source version is **`3.3.0`**, defined in
-[Directory.Build.props](Directory.Build.props); CLR assembly identity remains
-`3.0.0.0`. The `v3.3.0` GitHub release is a source release; NuGet.org packages are
-published separately (see below). Read the [changelog](CHANGELOG.md) and
-[2.9.1 → 3.0 migration guide](docs/MIGRATING_LIB_2_9_1_TO_OPENVISIONLAB_3_0.md)
+Current version `3.4.0` · [Changelog](CHANGELOG.md)
+
+The downloadable packages referenced below are older than the current source.
+Read the [2.9.1 → 3.0 migration guide](docs/MIGRATING_LIB_2_9_1_TO_OPENVISIONLAB_3_0.md)
 before updating an existing application.
 
 ### Package files and offline use
 
 The [3.3.0-rc.2 GitHub prerelease](https://github.com/Noah8218/OpenVisionLab-Vision-SDK/releases/tag/v3.3.0-rc.2)
-contains six SDK `.nupkg` files and a SHA-256 list. Those files remain rc.2; the
-rc.3 through 3.3.0 source versions do not replace them, and no 3.3.0 package has been published.
+contains six SDK `.nupkg` files and a SHA-256 list. Those files retain their
+`3.3.0-rc.2` version.
 Download all six into one local directory, verify their SHA-256 values, and set
 `PackageVersion=3.3.0-rc.2` when consuming that release. GitHub assets and NuGet.org
 publication are separate channels.
@@ -118,6 +117,8 @@ Height-map `NotMeasured` and a typed tool's `Success`/`Passed` have distinct mea
 multi-input and mesh tools run directly rather than through `IThreeDInspectionTool`.
 
 ### First inspection example
+
+[Measure a fixtured slot (한국어)](samples/OpenVisionLab.FirstInspection/SLOT_FIRST_USE.ko.md) · [Slot, corner and calibration demo](samples/OpenVisionLab.MeasurementDemo/README.md)
 
 The [package-only console sample](samples/OpenVisionLab.FirstInspection/Program.cs)
 connects teaching, datum location, translated ROIs, presence and a pixel edge

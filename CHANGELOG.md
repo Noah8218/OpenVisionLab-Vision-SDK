@@ -7,6 +7,25 @@ Notable changes to OpenVisionLab Vision SDK. The format follows
 
 ## [Unreleased]
 
+## [3.4.0] - 2026-12-04
+
+### Added
+
+- Measure planar coordinates from taught correspondences, choose a supported caliper edge pair, and configure corner count, response and spacing per ROI.
+- Add 2D measurements and evidence for affine and annular sampling, contours, object layout, periodic texture, local appearance, and edge-based matching support.
+- Add 3D height-map line profiles, step height and bead profiles, full-XYZ geometry, mesh deviation regions, depth consistency, pose comparison and measurement-study calculations.
+- Demonstrate fixtured slot width, corner detection, planar calibration, named pin layouts and surface appearance with reproducible inputs.
+
+### Fixed
+
+- Report failed caliper fit limits and matching score units precisely, including refusals near the threshold.
+- Preserve safe cancellation of native edge refinement and reject padded crossed-gage identities.
+- Verify relocated offline kits from caller-selected paths and isolate offline restore from SDK-installed workload packs.
+
+### Changed
+
+- Use a reproducible synthetic image in the 2D documentation examples.
+
 ## [3.3.0] - 2026-11-29
 
 ### Changed

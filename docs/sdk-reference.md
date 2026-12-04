@@ -954,6 +954,16 @@ using (Mat source = Cv2.ImRead("docs/samples/vision_sample.png", ImreadModes.Gra
 }
 ```
 
+### Pin layouts and surface appearance
+
+The [pin layout example](../samples/OpenVisionLab.PinLayout) takes a named-site
+recipe and observed points. Its two `.example.json` files are synthetic inputs.
+The [surface appearance example](../samples/OpenVisionLab.SurfaceAppearance)
+takes a Gray8 image and a spot or scratch recipe. Build these projects with
+`-p:SdkPackageVersion=3.4.0` and a feed that contains the SDK and its dependencies.
+Read each program’s usage for the argument order and use the returned evidence
+to choose the application’s acceptance policy.
+
 ## Pipeline Usage
 
 Pipelines execute multiple tools sequentially through named layers.

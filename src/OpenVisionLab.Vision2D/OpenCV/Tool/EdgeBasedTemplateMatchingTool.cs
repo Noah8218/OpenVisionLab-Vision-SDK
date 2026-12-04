@@ -4,8 +4,11 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
 using System.Globalization;
+using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
+using System.Security.Cryptography;
+using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using OpenVisionLab.Vision2D.Property;
@@ -72,10 +75,35 @@ namespace OpenVisionLab.Vision2D.Tool
         public double PoseMatchMinRelativeScaleDifference { get; set; } = DefaultPoseMatchMinRelativeScaleDifference;
         internal const int DefaultPoseRefinementMaximumIterations = 40;
         internal const double DefaultPoseRefinementEpsilon = 0.000001D;
+        internal Action PoseRefinementAttemptCompleted;
         public bool UsePoseRefinement { get; set; }
         public int PoseRefinementMaximumIterations { get; set; } = DefaultPoseRefinementMaximumIterations;
         public double PoseRefinementEpsilon { get; set; } = DefaultPoseRefinementEpsilon;
         public bool CollectPhaseTimings { get; set; }
+        /// <summary>Optional cross-ROI duplicate suppression based on orientation and bidirectional observed feature overlap.</summary>
+        public EdgeInstanceOverlap MultiRoiInstanceOverlap { get; set; }
+        private int teachingGridSize = 1;
+        private int minimumOccupiedTeachingCells = 1;
+        /// <summary>Divides each template axis into this many cells and balances the point budget across occupied cells. One preserves legacy contour-order sampling.</summary>
+        public int TeachingGridSize
+        {
+            get => teachingGridSize;
+            set
+            {
+                if (value < 1 || value > 64) throw new ArgumentOutOfRangeException(nameof(value));
+                teachingGridSize = value;
+            }
+        }
+        /// <summary>Minimum occupied cells among retained points at original template resolution. A model below the limit is rejected at teaching time.</summary>
+        public int MinimumOccupiedTeachingCells
+        {
+            get => minimumOccupiedTeachingCells;
+            set
+            {
+                if (value < 1 || value > 64 * 64) throw new ArgumentOutOfRangeException(nameof(value));
+                minimumOccupiedTeachingCells = value;
+            }
+        }
         public IReadOnlyDictionary<string, double> LastPhaseElapsedMs => phaseElapsedMs;
 
         public EdgeBasedTemplateMatchingTool() : this(null) { }
@@ -101,6 +129,121 @@ namespace OpenVisionLab.Vision2D.Tool
             imageTemplate?.Dispose();
             modelStore.SetTemplate(image);
             imageTemplate = modelStore.GetTemplateForRun().Clone();
+        }
+
+        /// <summary>Samples signed gradient agreement at an explicitly supplied continuous pose, independently of matching.</summary>
+        /// <remarks>templateCenter is the global image position of (model.Width/2, model.Height/2). Angles use OpenCV's image rotation convention.
+        /// One explicit polarity choice applies to all points. A null searchRoi uses the configured single ROI or full frame; select one ROI explicitly for a multi-ROI setup.
+        /// Uses base-scale artifact point IDs and continuous sampling, independently of discrete search features, early exits, hybrid scores and match acceptance.
+        /// Leaves caller image, model cache and previous execution evidence intact. Serialize configuration, execution, evaluation and disposal of one instance.</remarks>
+        public EdgeFeatureSupportEvidence EvaluateFeatureSupport(Mat source, EdgeTemplateModelArtifact model, Point2d templateCenter,
+            double angleDegrees, double scale, bool polarityReversed, Rect? searchRoi = null, CancellationToken cancellationToken = default(CancellationToken))
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (imageSource == null || imageSource.IsDisposed) throw new ObjectDisposedException(nameof(EdgeBasedTemplateMatchingTool));
+            if (model == null) throw new ArgumentNullException(nameof(model));
+            if (model.Points.Count == 0) throw new ArgumentException("Feature support requires a nonempty learned point set.", nameof(model));
+            if (source == null) throw new ArgumentNullException(nameof(source));
+            if (source.IsDisposed || source.Dims != 2 || source.Empty() || source.Depth() != MatType.CV_8U ||
+                (source.Channels() != 1 && source.Channels() != 3 && source.Channels() != 4))
+                throw new ArgumentException("Expected a live two-dimensional 8-bit gray, RGB or RGBA source.", nameof(source));
+            if (!IsFinite(templateCenter.X) || !IsFinite(templateCenter.Y)) throw new ArgumentOutOfRangeException(nameof(templateCenter));
+            if (!IsFinite(angleDegrees)) throw new ArgumentOutOfRangeException(nameof(angleDegrees));
+            if (!IsFinite(scale) || scale <= 0D) throw new ArgumentOutOfRangeException(nameof(scale));
+            ValidateLearningConfiguration();
+            if (!string.Equals(model.LearningParameters, modelStore.CreateLearningParameters(), StringComparison.Ordinal))
+                throw new ArgumentException("Model and diagnostic learning parameters differ.", nameof(model));
+            if (!searchRoi.HasValue && property.USE_MULTI_ROI)
+                throw new ArgumentException("Select one source ROI for a multi-ROI diagnostic.", nameof(searchRoi));
+            Rect frame = new Rect(0, 0, source.Width, source.Height);
+            Rect roi = searchRoi ?? (property.USE_ROI && property.CvROI.Width != 0 && property.CvROI.Height != 0 ? property.CvROI : frame);
+            if (roi.X < 0 || roi.Y < 0 || roi.Width < 1 || roi.Height < 1 || (long)roi.X + roi.Width > frame.Width ||
+                (long)roi.Y + roi.Height > frame.Height || (long)roi.Width * roi.Height > int.MaxValue)
+                throw new ArgumentOutOfRangeException(nameof(searchRoi), "Feature support requires a positive in-frame ROI with addressable gradient arrays.");
+
+            // The ROI copy and full-frame identity come from the same input row bytes, before any color conversion or thresholding.
+            using (Mat prepared = CaptureFeatureRegion(source, roi, cancellationToken, out string frameSha256))
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                ApplyCommonPreprocessing(prepared, property);
+                using (GradientImage gradients = GradientImage.Create(prepared, property.MIN_GRADIENT_MAGNITUDE, cancellationToken))
+                {
+                    double angle = Math.IEEERemainder(angleDegrees, 360D), radians = angle * Math.PI / 180D;
+                    double cos = Math.Cos(radians), sin = Math.Sin(radians), rawSum = 0D;
+                    int outside = 0, observed = 0;
+                    var points = new EdgeFeatureSupportPoint[model.Points.Count];
+                    for (int i = 0; i < points.Length; i++)
+                    {
+                        if ((i & 255) == 0) cancellationToken.ThrowIfCancellationRequested();
+                        EdgeTemplateModelPoint p = model.Points[i];
+                        double px = p.X - model.Width / 2D, py = p.Y - model.Height / 2D;
+                        double x = (templateCenter.X - roi.X) + scale * (px * cos + py * sin);
+                        double y = (templateCenter.Y - roi.Y) + scale * (-px * sin + py * cos);
+                        var global = new Point2d(roi.X + x, roi.Y + y);
+                        if (!IsFinite(global.X) || !IsFinite(global.Y)) throw new OverflowException("Projected model point is outside finite image coordinates.");
+                        var template = new OpenCvSharp.Point(p.X, p.Y);
+                        if (x < 0 || y < 0 || x > gradients.Width - 1 || y > gradients.Height - 1)
+                        {
+                            points[i] = new EdgeFeatureSupportPoint(i, template, global, EdgeFeatureSupportStatus.Outside, null, null, polarityReversed);
+                            outside++;
+                            continue;
+                        }
+                        int x0 = (int)Math.Floor(x), y0 = (int)Math.Floor(y);
+                        int x1 = Math.Min(x0 + 1, roi.Width - 1), y1 = Math.Min(y0 + 1, roi.Height - 1);
+                        double fx = x - x0, fy = y - y0;
+                        double dx = EdgeCandidateSearch.InterpolateUnitComponent(gradients.UnitDxValues, roi.Width, x0, y0, x1, y1, fx, fy);
+                        double dy = EdgeCandidateSearch.InterpolateUnitComponent(gradients.UnitDyValues, roi.Width, x0, y0, x1, y1, fx, fy);
+                        double magnitude = Math.Sqrt(dx * dx + dy * dy);
+                        if (magnitude == 0D)
+                        {
+                            points[i] = new EdgeFeatureSupportPoint(i, template, global, EdgeFeatureSupportStatus.NoDirectionalSupport, 0D, null, polarityReversed);
+                            continue;
+                        }
+                        double cosine = (dx * (p.UnitDx * cos + p.UnitDy * sin) + dy * (-p.UnitDx * sin + p.UnitDy * cos)) / magnitude;
+                        cosine = Math.Max(-1D, Math.Min(1D, cosine));
+                        points[i] = new EdgeFeatureSupportPoint(i, template, global, EdgeFeatureSupportStatus.Observed,
+                            Math.Min(1D, magnitude), cosine, polarityReversed);
+                        rawSum += cosine;
+                        observed++;
+                    }
+                    cancellationToken.ThrowIfCancellationRequested();
+                    return new EdgeFeatureSupportEvidence(model.SourceId, model.GetCanonicalSha256(cancellationToken), frameSha256,
+                        source.Size(), roi, templateCenter, angle, scale, polarityReversed,
+                        property.MIN_GRADIENT_MAGNITUDE, points, outside, observed, rawSum);
+                }
+            }
+        }
+
+        private static Mat CaptureFeatureRegion(Mat source, Rect roi, CancellationToken token, out string frameSha256)
+        {
+            int channels = source.Channels(), rowLength = checked(source.Width * channels), roiBytes = checked(roi.Width * channels);
+            byte[] row = new byte[rowLength];
+            Mat prepared = new Mat(roi.Height, roi.Width, source.Type());
+            try
+            {
+                using (var sha = SHA256.Create())
+                using (var header = new MemoryStream())
+                using (var writer = new BinaryWriter(header, Encoding.ASCII, true))
+                {
+                    writer.Write(Encoding.ASCII.GetBytes("OVL-EdgeFeatureSupport:decoded-u8:v1\0"));
+                    writer.Write(source.Width); writer.Write(source.Height); writer.Write(channels); writer.Flush();
+                    byte[] prefix = header.ToArray();
+                    sha.TransformBlock(prefix, 0, prefix.Length, prefix, 0);
+                    for (int y = 0; y < source.Height; y++)
+                    {
+                        token.ThrowIfCancellationRequested();
+                        Marshal.Copy(source.Ptr(y), row, 0, rowLength);
+                        sha.TransformBlock(row, 0, rowLength, row, 0);
+                        if (y >= roi.Y && y < roi.Y + roi.Height)
+                            Marshal.Copy(row, roi.X * channels, prepared.Ptr(y - roi.Y), roiBytes);
+                    }
+                    sha.TransformFinalBlock(Array.Empty<byte>(), 0, 0);
+                    frameSha256 = BitConverter.ToString(sha.Hash).Replace("-", string.Empty);
+                }
+                token.ThrowIfCancellationRequested();
+                return prepared;
+            }
+            catch { prepared.Dispose(); throw; }
         }
 
         /// <summary>Explicitly prepares an immutable base-scale model without executing an inspection. Calls on one Tool must be serialized.</summary>
@@ -136,6 +279,9 @@ namespace OpenVisionLab.Vision2D.Tool
             ValidateLearningConfiguration();
             if (!string.Equals(artifact.LearningParameters, modelStore.CreateLearningParameters(), StringComparison.Ordinal))
                 throw new ArgumentException("Learned edge model parameters differ from the Tool learning configuration.", nameof(artifact));
+            if (MinimumOccupiedTeachingCells > 1 && artifact.Points.Select(p => TeachingCell(p.X, p.Y, TeachingGridSize, artifact.Width, artifact.Height))
+                .Distinct().Count() < MinimumOccupiedTeachingCells)
+                throw new ArgumentException("Restored points do not cover the required template cells.", nameof(artifact));
             modelStore.Restore(artifact, cancellationToken);
         }
 
@@ -145,6 +291,7 @@ namespace OpenVisionLab.Vision2D.Tool
             if (!IsFinite(property.MIN_GRADIENT_MAGNITUDE) || property.MIN_GRADIENT_MAGNITUDE < 0D
                 || !IsFinite(property.THRESHOLD) || !IsFinite(property.ADAPTIVE_THRESHOLD)
                 || property.MAX_TEMPLATE_POINTS < 1 || property.MAX_TEMPLATE_POINTS > EdgeTemplateModelArtifactCodec.MaximumPointCount
+                || MinimumOccupiedTeachingCells > TeachingGridSize * TeachingGridSize
                 || !TryValidateAdaptiveThreshold(property, VisionToolErrorCode.MatchingInvalidAdaptiveBlockSize, out _, out _))
                 throw new ArgumentException("Learned model configuration requires finite learning values, a bounded positive point count and a valid active adaptive block size.");
         }
@@ -182,6 +329,7 @@ namespace OpenVisionLab.Vision2D.Tool
         {
             if (disposing)
             {
+                PoseRefinementAttemptCompleted = null;
                 modelStore.Dispose();
             }
 
@@ -205,6 +353,42 @@ namespace OpenVisionLab.Vision2D.Tool
             {
                 ResetExecution();
                 throw;
+            }
+        }
+
+        /// <summary>Runs the current search with a cooperative wall-clock limit. A deadline returns a canceled result and clears partial matches; caller cancellation still throws.</summary>
+        public VisionToolResult ExecuteWithTimeBudget(Mat source, int milliseconds, CancellationToken cancellationToken = default(CancellationToken))
+        {
+            if (milliseconds < 0) throw new ArgumentOutOfRangeException(nameof(milliseconds));
+            cancellationToken.ThrowIfCancellationRequested();
+            var watch = Stopwatch.StartNew();
+            using (var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken))
+            {
+                if (milliseconds > 0)
+                {
+                    deadline.CancelAfter(milliseconds);
+                    try
+                    {
+                        var result = Execute(source, deadline.Token);
+                        if (!deadline.IsCancellationRequested && watch.Elapsed.TotalMilliseconds < milliseconds)
+                        {
+                            if (result.Metrics.Count != 0)
+                            {
+                                result.Metrics["Search.TimeBudgetMs"] = milliseconds;
+                                result.Metrics["Search.DeadlineReached"] = 0;
+                            }
+                            return result;
+                        }
+                        result.Dispose();
+                    }
+                    catch (OperationCanceledException) when (deadline.IsCancellationRequested && !cancellationToken.IsCancellationRequested) { }
+                }
+                ResetExecution();
+                cancellationToken.ThrowIfCancellationRequested();
+                var expired = VisionToolResult.Failed(VisionToolErrorCode.StepCanceled, "The matching time budget elapsed.", watch.Elapsed);
+                expired.Metrics["Search.TimeBudgetMs"] = milliseconds;
+                expired.Metrics["Search.DeadlineReached"] = 1;
+                return expired;
             }
         }
 
@@ -497,6 +681,24 @@ namespace OpenVisionLab.Vision2D.Tool
                 CurrentCancellationToken.ThrowIfCancellationRequested();
                 RunRoi(modelCache, NormalizeRoi(roi), true);
             }
+            if (MultiRoiInstanceOverlap != null && results.Count > 1)
+            {
+                var model = PrepareLearnedModel("multi-roi-instance-overlap", CurrentCancellationToken);
+                var ranked = results.OrderByDescending(r => r.Score).ToArray();
+                var retained = new List<KeyValuePair<MatchingResult, Point2d[]>>();
+                var frame = new Rect(0,0,imageSource.Width,imageSource.Height);
+                foreach (var proposal in ranked)
+                {
+                    var evidence = EvaluateFeatureSupport(imageSource, model, new Point2d(proposal.Center.X, proposal.Center.Y),
+                        proposal.Angle, proposal.Scale, proposal.PolarityReversed, frame, CurrentCancellationToken);
+                    var observed = MultiRoiInstanceOverlap.SupportedPoints(evidence);
+                    if (!retained.Any(previous => MultiRoiInstanceOverlap.Duplicate(proposal.Angle, observed,
+                        previous.Key.Angle, previous.Value, CurrentCancellationToken)))
+                        retained.Add(new KeyValuePair<MatchingResult,Point2d[]>(proposal, observed));
+                }
+                results.Clear();
+                foreach(var pair in retained) { pair.Key.Index = results.Count+1; results.Add(pair.Key); }
+            }
         }
 
         private void RunRoi(TemplateModelCache modelCache, Rect roi, bool useRoi)
@@ -609,7 +811,7 @@ namespace OpenVisionLab.Vision2D.Tool
                             {
                                 SetMatchingFailure(
                                     VisionToolErrorCode.MatchingNoResult,
-                                    $"Edge based matching found no result above score threshold. BestScore={(candidate?.Score * 100.0) ?? 0:0.###}, {FormatMatchingOptions()}");
+                                    FormatBelowThresholdFailure(candidate?.Score));
                             }
 
                             break;
@@ -765,7 +967,7 @@ namespace OpenVisionLab.Vision2D.Tool
                 {
                     SetMatchingFailure(
                         VisionToolErrorCode.MatchingNoResult,
-                        $"Edge based matching found no result above score threshold. BestScore={(candidate?.Score * 100.0) ?? 0:0.###}, {FormatMatchingOptions()}");
+                        FormatBelowThresholdFailure(candidate?.Score));
                 }
 
                 return false;
@@ -858,6 +1060,11 @@ namespace OpenVisionLab.Vision2D.Tool
         protected override IDictionary<string, double> CollectMetrics()
         {
             IDictionary<string, double> metrics = base.CollectMetrics();
+            metrics["Search.CoarseCandidates"] = candidateDiagnostics.CoarseCandidates;
+            metrics["Search.CoarseCandidatesDiscarded"] = candidateDiagnostics.CoarseDiscarded;
+            metrics["Search.MatchesAtAngleLimit"] = property?.USE_FIND_ANGLE == true
+                ? results.Count(r => r.Angle <= property.FIND_ANGLE_MIN + property.FIND_ANGLE * .5 ||
+                    r.Angle >= property.FIND_ANGLE_MAX - property.FIND_ANGLE * .5) : 0;
             AddModelQualityMetrics(metrics, modelStore.Current?.Model);
             AddModelPyramidDiagnostics(metrics, modelStore.Current?.Model);
             AddSearchSpaceDiagnostics(metrics, modelStore.Current?.Model);
@@ -2292,6 +2499,8 @@ namespace OpenVisionLab.Vision2D.Tool
                 .OrderByDescending(candidate => candidate.Score)
                 .Take(Math.Max(1, property.COARSE_ANGLE_TOP_K))
                 .ToArray();
+            candidateDiagnostics.CoarseCandidates += coarseCandidates.Count;
+            candidateDiagnostics.CoarseDiscarded += coarseCandidates.Count - coarseBest.Length;
             if (coarseBest.Length == 0)
             {
                 candidateSeeds = null;
@@ -2721,11 +2930,13 @@ namespace OpenVisionLab.Vision2D.Tool
                     // ponytail: bounded native ECC is cooperative before/after each call; a cancellable optimizer needs a native seam.
                     double correlation = Cv2.FindTransformECC(modelCache.PreparedTemplate, candidate.PolarityReversed ? inverted : patch,
                         warp, MotionTypes.Affine, new TermCriteria(CriteriaType.Count | CriteriaType.Eps, owner.PoseRefinementMaximumIterations, owner.PoseRefinementEpsilon));
+                    owner.PoseRefinementAttemptCompleted?.Invoke();
                     cancellationToken.ThrowIfCancellationRequested();
                     if (!IsFinite(correlation)) return;
                 }
                 catch (OpenCVException)
                 {
+                    owner.PoseRefinementAttemptCompleted?.Invoke();
                     cancellationToken.ThrowIfCancellationRequested();
                     candidateDiagnostics.PoseRefinementNativeFailureCount++;
                     return;
@@ -2807,7 +3018,7 @@ namespace OpenVisionLab.Vision2D.Tool
             return sum / model.Points.Count;
         }
 
-        private static double InterpolateUnitComponent(double[] values, int width, int x0, int y0, int x1, int y1, double fx, double fy) =>
+        internal static double InterpolateUnitComponent(double[] values, int width, int x0, int y0, int x1, int y1, double fx, double fy) =>
             (values[y0 * width + x0] * (1D - fx) + values[y0 * width + x1] * fx) * (1D - fy)
             + (values[y1 * width + x0] * (1D - fx) + values[y1 * width + x1] * fx) * fy;
 
@@ -3503,6 +3714,9 @@ namespace OpenVisionLab.Vision2D.Tool
             try
             {
                 EdgeTemplateModel model = CreateTemplateModel(preparedTemplate, 1D, cancellationToken);
+                if (owner.MinimumOccupiedTeachingCells > 1 && model.Points.Select(p =>
+                    TeachingCell(p.X, p.Y, owner.TeachingGridSize, model.Width, model.Height)).Distinct().Count() < owner.MinimumOccupiedTeachingCells)
+                    throw new InvalidOperationException("Retained edge features do not cover the required template cells.");
                 cancellationToken.ThrowIfCancellationRequested();
                 templateModelCache = new TemplateModelCache(key, preparedTemplate, model, CreateTemplateModel);
                 preparedTemplate = null;
@@ -3539,7 +3753,9 @@ namespace OpenVisionLab.Vision2D.Tool
                 property.USE_ADAPTIVE_THRESHOLD, property.ADAPTIVE_THRESHOLD_TYPES, property.ADAPTIVE_THRESHOLD,
                 property.ADAPTIVE_THRESHOLD_ALGORITHM, property.BlockSize, property.Weight, property.USE_BITWISENOT,
                 property.CANNY_LOW, property.CANNY_HIGH, property.CANNY_APERTURE_SIZE, property.USE_L2_GRADIENT,
-                property.CONTOUR_RETRIEVAL_MODE, property.CONTOUR_APPROXIMATION_MODE, property.MAX_TEMPLATE_POINTS, property.MIN_GRADIENT_MAGNITUDE);
+                property.CONTOUR_RETRIEVAL_MODE, property.CONTOUR_APPROXIMATION_MODE, property.MAX_TEMPLATE_POINTS, property.MIN_GRADIENT_MAGNITUDE)
+                + (owner.TeachingGridSize == 1 ? string.Empty : "|SpatialGrid:" + owner.TeachingGridSize.ToString(CultureInfo.InvariantCulture))
+                + (owner.MinimumOccupiedTeachingCells == 1 ? string.Empty : "|RequiredCells:" + owner.MinimumOccupiedTeachingCells.ToString(CultureInfo.InvariantCulture));
         }
 
         public void Restore(EdgeTemplateModelArtifact artifact, CancellationToken cancellationToken)
@@ -3653,7 +3869,8 @@ namespace OpenVisionLab.Vision2D.Tool
                 }
 
                 int rawPointCount = points.Count;
-                points = Downsample(points, property.MAX_TEMPLATE_POINTS);
+                points = owner.TeachingGridSize == 1 ? Downsample(points, property.MAX_TEMPLATE_POINTS)
+                    : DownsampleSpatially(points, property.MAX_TEMPLATE_POINTS, owner.TeachingGridSize, template.Width, template.Height, cancellationToken);
                 if (points.Count == 0)
                 {
                     return new EdgeTemplateModel(template.Width, template.Height, new Point2d(), points, rawPointCount, scale);
@@ -3735,6 +3952,7 @@ namespace OpenVisionLab.Vision2D.Tool
 
         private bool IsDuplicate(MatchingResult result)
         {
+            if (property.USE_MULTI_ROI && MultiRoiInstanceOverlap != null) return false;
             double threshold = Math.Max(4d, Math.Min(result.Bounding.Width, result.Bounding.Height) * 0.35d);
             foreach (MatchingResult existing in results)
             {
@@ -4985,7 +5203,21 @@ namespace OpenVisionLab.Vision2D.Tool
             lastMatchingMessage = message ?? string.Empty;
         }
 
-        private string FormatMatchingOptions()
+        private string FormatBelowThresholdFailure(double? score)
+        {
+            double scoreMin = property.SCORE_MIN;
+            string bestScore = score.HasValue
+                ? FormattableString.Invariant($"{score.Value * 100D:0.###}%")
+                : "unavailable (no candidate scored)";
+            string requiredScore = FormattableString.Invariant($"{scoreMin * 100D:0.###}%");
+            string bestScoreRaw = score.HasValue && string.Equals(bestScore, requiredScore, StringComparison.Ordinal)
+                ? $"BestScoreRaw={score.Value.ToString("R", CultureInfo.InvariantCulture)}, "
+                : string.Empty;
+            return $"Edge based matching found no result at or above the score threshold. BestScore={bestScore}, RequiredScore={requiredScore}, {bestScoreRaw}"
+                + FormatMatchingOptions(scoreMin.ToString("R", CultureInfo.InvariantCulture));
+        }
+
+        private string FormatMatchingOptions(string scoreMinText = null)
         {
             string roi = property.USE_MULTI_ROI
                 ? $"Multi({property.CvROIS?.Count ?? 0})"
@@ -5021,7 +5253,7 @@ namespace OpenVisionLab.Vision2D.Tool
             string polarity = property.ALLOW_GLOBAL_POLARITY_REVERSAL
                 ? ", Polarity=SameOrGloballyReversed"
                 : ", Polarity=Same";
-            return $"ScoreMin={property.SCORE_MIN}, MatchCount={property.NUM_MATCH}, Canny={property.CANNY_LOW}..{property.CANNY_HIGH}, {angle}, {scale}, {position}{pyramid}{hybrid}{unique}{polarity}, MaxPoints={property.MAX_TEMPLATE_POINTS}, ROI={roi}";
+            return $"ScoreMin={scoreMinText ?? property.SCORE_MIN.ToString(CultureInfo.CurrentCulture)}, MatchCount={property.NUM_MATCH}, Canny={property.CANNY_LOW}..{property.CANNY_HIGH}, {angle}, {scale}, {position}{pyramid}{hybrid}{unique}{polarity}, MaxPoints={property.MAX_TEMPLATE_POINTS}, ROI={roi}";
         }
 
         private static string FormatRoi(Rect roi)
@@ -5096,6 +5328,44 @@ namespace OpenVisionLab.Vision2D.Tool
             if (value < min) { return min; }
             if (value > max) { return max; }
             return value;
+        }
+
+        private static int TeachingCell(int x, int y, int grid, int width, int height) =>
+            (int)((long)y * grid / height) * grid + (int)((long)x * grid / width);
+
+        private static List<TemplateEdgePoint> DownsampleSpatially(List<TemplateEdgePoint> points, int maxPoints, int grid,
+            int width, int height, CancellationToken token)
+        {
+            if (points.Count <= maxPoints) return points;
+            var cells = points.GroupBy(p => TeachingCell(p.X, p.Y, grid, width, height))
+                .OrderBy(g => g.Key).Select(g => g.ToList()).ToList();
+            // Spread a sub-cell budget over the full ordered footprint before assigning additional points.
+            if (maxPoints < cells.Count)
+                return Enumerable.Range(0, maxPoints).Select(i =>
+                {
+                    var cell = cells[(int)((2L * i + 1) * cells.Count / (2L * maxPoints))];
+                    return cell[cell.Count / 2];
+                }).ToList();
+            var quotas = new int[cells.Count];
+            // Water-fill capacities in logarithmic passes, avoiding one pass per point for a dense final cell.
+            int low = 1, high = maxPoints;
+            while (low < high)
+            {
+                token.ThrowIfCancellationRequested();
+                int mid = low + (high - low + 1) / 2;
+                if (cells.Sum(cell => (long)Math.Min(mid, cell.Count)) <= maxPoints) low = mid;
+                else high = mid - 1;
+            }
+            for (int i = 0; i < cells.Count; i++) quotas[i] = Math.Min(low, cells[i].Count);
+            int remainder = maxPoints - quotas.Sum();
+            var selected = new List<TemplateEdgePoint>(maxPoints);
+            for (int i = 0; i < cells.Count; i++)
+            {
+                token.ThrowIfCancellationRequested();
+                if (remainder > 0 && quotas[i] < cells[i].Count) { quotas[i]++; remainder--; }
+                selected.AddRange(Downsample(cells[i], quotas[i]));
+            }
+            return selected;
         }
 
         private static List<TemplateEdgePoint> Downsample(List<TemplateEdgePoint> points, int maxPoints)
@@ -5792,6 +6062,8 @@ namespace OpenVisionLab.Vision2D.Tool
 
         private sealed class CandidateDiagnostics
         {
+            public int CoarseCandidates;
+            public int CoarseDiscarded;
             public int PoseRefinementAttemptCount { get; set; }
             public int PoseRefinementAcceptedCount { get; set; }
             public int PoseRefinementNativeFailureCount { get; set; }

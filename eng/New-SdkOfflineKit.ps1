@@ -14,7 +14,7 @@ Set-StrictMode -Version Latest
 $root = [IO.Path]::GetFullPath($OutputDirectory)
 $feed = Join-Path $root 'feed'
 $manifestPath = Join-Path $root 'manifest.json'
-if ((Test-Path 'D:\') -and [IO.Path]::GetPathRoot($root) -ne 'D:\') { throw 'Generated kit/test files must be on D: when available.' }
+if (-not $VerifyOnly -and (Test-Path 'D:\') -and [IO.Path]::GetPathRoot($root) -ne 'D:\') { throw 'Generated kit/test files must be on D: when available.' }
 if ($ExpectedCommit -notmatch '^[a-f0-9]{40}$' -or $ExpectedVersion -notmatch '^\d+\.\d+\.\d+(-[a-zA-Z0-9.-]+)?$') { throw 'Specify the exact version and 40-character source commit.' }
 
 function Read-Package([IO.FileInfo] $File) {

@@ -115,6 +115,8 @@ namespace OpenVisionLab.Vision2D.Pipeline
                     return CreateQrCodeTool(parameters);
                 case "rotatedcaliper":
                     return CreateRotatedCaliperTool(parameters);
+                case "grayregionstatistics":
+                    return CreateGrayRegionStatisticsTool(parameters);
                 default:
                     throw new NotSupportedException($"Unsupported vision tool type '{step.ToolType}'.");
             }
@@ -254,9 +256,21 @@ namespace OpenVisionLab.Vision2D.Pipeline
 
         private static CornerTool CreateCornerTool(VisionPipelineParameterReader parameters)
         {
-            CornerTool tool = new CornerTool();
-            tool.SetProperty(CreateContourProperty(parameters));
-            return tool;
+            ContourToolProperty property = CreateContourProperty(parameters);
+            int maxCorners = parameters.GetInt(nameof(CornerTool.MaxCorners), CornerTool.DefaultMaxCorners);
+            double qualityLevel = parameters.GetDouble(nameof(CornerTool.QualityLevel), CornerTool.DefaultQualityLevel);
+            double minimumDistancePx = parameters.GetDouble(nameof(CornerTool.MinimumDistancePx), CornerTool.DefaultMinimumDistancePx);
+            CornerTool tool = new CornerTool { property = property };
+            try
+            {
+                tool.Configure(maxCorners, qualityLevel, minimumDistancePx);
+                return tool;
+            }
+            catch
+            {
+                tool.Dispose();
+                throw;
+            }
         }
 
         private static ContourToolProperty CreateContourProperty(VisionPipelineParameterReader parameters)
@@ -537,7 +551,9 @@ namespace OpenVisionLab.Vision2D.Pipeline
             property.MinimumProfileCoverage = parameters.GetDouble(nameof(property.MinimumProfileCoverage), property.MinimumProfileCoverage);
             property.Polarity = parameters.GetEnum(nameof(property.Polarity), property.Polarity);
             property.Selection = parameters.GetEnum(nameof(property.Selection), property.Selection);
+            property.ContrastWindowSamples = parameters.GetInt(nameof(property.ContrastWindowSamples), property.ContrastWindowSamples);
             property.MinimumContrast = parameters.GetDouble(nameof(property.MinimumContrast), property.MinimumContrast);
+            property.ContrastNoiseMultiplier = parameters.GetDouble(nameof(property.ContrastNoiseMultiplier), property.ContrastNoiseMultiplier);
             property.TieEpsilon = parameters.GetDouble(nameof(property.TieEpsilon), property.TieEpsilon);
             property.ConditioningEpsilon = parameters.GetDouble(nameof(property.ConditioningEpsilon), property.ConditioningEpsilon);
             property.OutlierRemovalEnabled = parameters.GetBool(nameof(property.OutlierRemovalEnabled), property.OutlierRemovalEnabled);
@@ -565,6 +581,19 @@ namespace OpenVisionLab.Vision2D.Pipeline
             if (property.ExpectedCodeCount < 1) throw new ArgumentException("QR expected count must be positive.");
             if (property.USE_ROI && (property.CvROI.X < 0 || property.CvROI.Y < 0 || property.CvROI.Width < 1 || property.CvROI.Height < 1)) throw new ArgumentException("QR ROI must be a positive rectangle with a non-negative origin.");
             return new QrCodeTool { property = property };
+        }
+
+        private static GrayRegionStatisticsTool CreateGrayRegionStatisticsTool(VisionPipelineParameterReader parameters)
+        {
+            GrayRegionStatisticsToolProperty property = new GrayRegionStatisticsToolProperty();
+            property.UseRoi = parameters.GetBool(nameof(property.UseRoi), property.UseRoi);
+            property.Roi = parameters.GetRectangle(nameof(property.Roi), property.Roi);
+            property.LowClipThreshold = parameters.GetInt(nameof(property.LowClipThreshold), property.LowClipThreshold);
+            property.HighClipThreshold = parameters.GetInt(nameof(property.HighClipThreshold), property.HighClipThreshold);
+            if (!property.TryValidate(out _, out string message)) throw new ArgumentException(message);
+            GrayRegionStatisticsTool tool = new GrayRegionStatisticsTool();
+            tool.SetProperty(property);
+            return tool;
         }
 
         private static void PopulateCommonProperty(OpenCvToolPropertyBase property, VisionPipelineParameterReader parameters)

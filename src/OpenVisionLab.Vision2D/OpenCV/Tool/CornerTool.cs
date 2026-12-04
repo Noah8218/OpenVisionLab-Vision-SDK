@@ -9,10 +9,38 @@ namespace OpenVisionLab.Vision2D.Tool
 {
     public partial class CornerTool : OpenCvAlgorithmBase
     {
+        internal const int DefaultMaxCorners = 1000;
+        internal const double DefaultQualityLevel = 0.1;
+        internal const double DefaultMinimumDistancePx = 5d;
+
         public IOpenCVPropertyContour property;
 
         public List<CornerResult> results = new List<CornerResult>();        
         public CornerTool() { }
+
+        /// <summary>Gets the maximum number of corners selected independently in each ROI.</summary>
+        public int MaxCorners { get; private set; } = DefaultMaxCorners;
+        /// <summary>Gets the minimum Harris response relative to the best response in each ROI.</summary>
+        public double QualityLevel { get; private set; } = DefaultQualityLevel;
+        /// <summary>Gets the minimum candidate spacing in pixels before subpixel refinement.</summary>
+        public double MinimumDistancePx { get; private set; } = DefaultMinimumDistancePx;
+
+        /// <summary>Sets corner detection options and returns the live ROI and preprocessing settings.</summary>
+        /// <remarks>With no ROI enabled, the detector treats the full image as one region.</remarks>
+        public IOpenCVPropertyBase Configure(int maxCorners = DefaultMaxCorners, double qualityLevel = DefaultQualityLevel, double minimumDistancePx = DefaultMinimumDistancePx)
+        {
+            if (maxCorners < 1)
+                throw new ArgumentOutOfRangeException(nameof(maxCorners), maxCorners, "MaxCorners must be positive.");
+            if (!(qualityLevel > 0d && qualityLevel <= 1d))
+                throw new ArgumentOutOfRangeException(nameof(qualityLevel), qualityLevel, "QualityLevel must be in (0, 1].");
+            if (!(minimumDistancePx >= 0d && minimumDistancePx < double.PositiveInfinity))
+                throw new ArgumentOutOfRangeException(nameof(minimumDistancePx), minimumDistancePx, "MinimumDistancePx must be finite and nonnegative.");
+
+            MaxCorners = maxCorners;
+            QualityLevel = qualityLevel;
+            MinimumDistancePx = minimumDistancePx;
+            return property ?? (property = new ContourToolProperty { NAME = "Corner" });
+        }
 
         public void SetProperty(IOpenCVPropertyContour property) => this.property = property;
 
@@ -99,7 +127,21 @@ namespace OpenVisionLab.Vision2D.Tool
         {
             using (Mat imageCorner = CreatePreprocessedImage(roi, useRoi, property))
             {
-                Point2f[] corners = Cv2.GoodFeaturesToTrack(imageCorner, 1000, 0.1, 5, null, 3, true, 0);
+                int maxCorners = MaxCorners;
+                double minimumDistancePx = MinimumDistancePx;
+                if (minimumDistancePx > 1d)
+                {
+                    double dx = imageCorner.Width - 1d;
+                    double dy = imageCorner.Height - 1d;
+                    if (minimumDistancePx > Math.Sqrt(dx * dx + dy * dy))
+                    {
+                        // At most one candidate can fit. Avoid rounding a huge distance to OpenCV's integer grid size.
+                        maxCorners = 1;
+                        minimumDistancePx = 0d;
+                    }
+                }
+
+                Point2f[] corners = Cv2.GoodFeaturesToTrack(imageCorner, maxCorners, QualityLevel, minimumDistancePx, null, 3, true, 0);
                 if (corners == null || corners.Length == 0)
                 {
                     return;

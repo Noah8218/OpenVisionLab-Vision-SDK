@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Numerics;
 using System.Threading;
 
 namespace OpenVisionLab.Vision3D.FeatureExtraction
@@ -34,7 +35,8 @@ namespace OpenVisionLab.Vision3D.FeatureExtraction
             int finiteCellCount,
             double sum,
             double minimum,
-            double maximum)
+            double maximum,
+            double mean)
         {
             Success = success;
             Message = message ?? string.Empty;
@@ -43,6 +45,7 @@ namespace OpenVisionLab.Vision3D.FeatureExtraction
             Sum = sum;
             Minimum = minimum;
             Maximum = maximum;
+            Mean = mean;
         }
 
         public bool Success { get; }
@@ -52,7 +55,8 @@ namespace OpenVisionLab.Vision3D.FeatureExtraction
         public int MissingCellCount => TotalCellCount - FiniteCellCount;
         public bool HasFiniteSamples => FiniteCellCount > 0;
         public double Sum { get; }
-        public double Mean => HasFiniteSamples ? Sum / FiniteCellCount : double.NaN;
+        /// <summary>Mean of the finite cells. ExecuteForMean can return a finite mean when the sum overflows.</summary>
+        public double Mean { get; }
         public double Minimum { get; }
         public double Maximum { get; }
         public double FiniteCoverageRatio => TotalCellCount == 0
@@ -80,7 +84,17 @@ namespace OpenVisionLab.Vision3D.FeatureExtraction
                 region,
                 null,
                 false,
+                true,
                 cancellationToken);
+        }
+
+        /// <summary>Computes region statistics for callers that require a finite mean even when the exact sum
+        /// exceeds the range of a double. In that case Sum is signed infinity.</summary>
+        public HeightMapRegionStatisticsResult ExecuteForMean(
+            int rowCount, int columnCount, IReadOnlyList<double> values, HeightGridRegion region,
+            CancellationToken cancellationToken = default(CancellationToken))
+        {
+            return ExecuteCore(rowCount, columnCount, values, region, null, false, false, cancellationToken);
         }
 
         /// <summary>
@@ -103,6 +117,7 @@ namespace OpenVisionLab.Vision3D.FeatureExtraction
                 region,
                 mask,
                 true,
+                true,
                 cancellationToken);
         }
 
@@ -113,6 +128,7 @@ namespace OpenVisionLab.Vision3D.FeatureExtraction
             HeightGridRegion region,
             HeightGridMask mask,
             bool requireMask,
+            bool requireFiniteSum,
             CancellationToken cancellationToken)
         {
             try
@@ -173,13 +189,20 @@ namespace OpenVisionLab.Vision3D.FeatureExtraction
                     }
                 }
 
-                if (finiteCount > 0
-                    && (!IsFinite(sum) || !IsFinite(sum / finiteCount)))
+                double mean = finiteCount == 0 ? double.NaN : sum / finiteCount;
+                if (!IsFinite(sum))
                 {
-                    throw new InvalidDataException(
-                        "Height-map region statistics overflowed the finite numeric range.");
+                    // Only an overflowing region needs a second pass. Every finite binary64 sample is
+                    // an integer multiple of 2^-1074, including subnormals and both signs.
+                    BigInteger exact = SumInSubnormalUnits(columnCount, values, region, mask, cancellationToken);
+                    sum = RoundToDouble(exact, 1);
+                    if (requireFiniteSum && !IsFinite(sum))
+                    {
+                        throw new InvalidDataException(
+                            "Height-map region statistics overflowed the finite numeric range.");
+                    }
+                    mean = RoundToDouble(exact, finiteCount);
                 }
-
                 cancellationToken.ThrowIfCancellationRequested();
                 return new HeightMapRegionStatisticsResult(
                     true,
@@ -188,7 +211,8 @@ namespace OpenVisionLab.Vision3D.FeatureExtraction
                     finiteCount,
                     sum,
                     finiteCount == 0 ? double.NaN : minimum,
-                    finiteCount == 0 ? double.NaN : maximum);
+                    finiteCount == 0 ? double.NaN : maximum,
+                    mean);
             }
             catch (Exception exception) when (
                 exception is ArgumentException
@@ -203,8 +227,49 @@ namespace OpenVisionLab.Vision3D.FeatureExtraction
                     0,
                     0.0,
                     double.NaN,
+                    double.NaN,
                     double.NaN);
             }
+        }
+
+        private static BigInteger SumInSubnormalUnits(int columns, IReadOnlyList<double> values, HeightGridRegion region,
+            HeightGridMask mask, CancellationToken token)
+        {
+            BigInteger total = BigInteger.Zero;
+            for (int row = region.Row; row < region.Row + region.RowCount; row++)
+            for (int column = region.Column; column < region.Column + region.ColumnCount; column++)
+            {
+                token.ThrowIfCancellationRequested();
+                int index = row * columns + column;
+                if (mask != null && !mask.Foreground[index]) continue;
+                double value = values[index];
+                if (!IsFinite(value) || value == 0) continue;
+                long bits = BitConverter.DoubleToInt64Bits(value);
+                int exponent = (int)((bits >> 52) & 0x7ff);
+                long significand = bits & 0xfffffffffffffL;
+                if (exponent != 0) significand |= 1L << 52;
+                total += new BigInteger(bits < 0 ? -significand : significand) << Math.Max(0, exponent - 1);
+            }
+            return total;
+        }
+
+        private static double RoundToDouble(BigInteger subnormalUnits, int count)
+        {
+            if (subnormalUnits.IsZero) return 0;
+            BigInteger magnitude = BigInteger.Abs(subnormalUnits);
+            byte[] bytes = (magnitude / count).ToByteArray();
+            int last = bytes.Length - 1;
+            if (last > 0 && bytes[last] == 0) last--;
+            int bitCount = last * 8;
+            for (int top = bytes[last]; top != 0; top >>= 1) bitCount++;
+            // Preserve 53 significand bits for normals, or one subnormal unit at the low end.
+            int shift = Math.Max(0, bitCount - 53);
+            BigInteger divisor = new BigInteger(count) << shift;
+            BigInteger significant = BigInteger.DivRem(magnitude, divisor, out BigInteger remainder);
+            int midpoint = (remainder << 1).CompareTo(divisor);
+            if (midpoint > 0 || (midpoint == 0 && !significant.IsEven)) significant++;
+            double rounded = (double)significant * Math.Pow(2, shift - 1074);
+            return subnormalUnits.Sign < 0 ? -rounded : rounded;
         }
 
         internal static void ValidateMask(

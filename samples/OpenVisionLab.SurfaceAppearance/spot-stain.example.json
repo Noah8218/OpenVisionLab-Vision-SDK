@@ -1,0 +1,6 @@
+{
+  "exclusionRadiusPx": 12,
+  "backgroundRadiusPx": 18,
+  "minimumContrastGray8": 18,
+  "minimumAreaPx": 20
+}

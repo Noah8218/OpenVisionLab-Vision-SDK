@@ -41,15 +41,36 @@ internal static class Program
         {
             if (args.Length == 1 && (args[0] == "--help" || args[0] == "help"))
             {
+#if FIXTURED_SLOT_SAMPLE
+                WriteCommand(new { Status = "Help", Usage = "prepare <new-dir> | teach <dir> <new-bundle> | load <bundle> | inspect <bundle> <image> | qr configure/load/inspect/inspect-located | slot teach/load/inspect/benchmark | host <action>. Options: --cuda, --cancel-before, --cancel-after-ms N. Main file flow: translation-only and 8-bit gray/BGR/BGRA. Device-free host profile declares raw high-bit conversion. No automatic equipment OK.", HostUsage = HostCommand.Usage, SlotUsage = SlotCommand.Usage });
+#else
                 WriteCommand(new { Status = "Help", Usage = "prepare <new-dir> | teach <dir> <new-bundle> | load <bundle> | inspect <bundle> <image> | qr configure/load/inspect/inspect-located | host <action>. Options: --cuda, --cancel-before, --cancel-after-ms N. Main file flow: translation-only and 8-bit gray/BGR/BGRA. Device-free host profile declares raw high-bit conversion. No automatic equipment OK.", HostUsage = HostCommand.Usage });
+#endif
                 return 0;
             }
             bool cuda = args.Contains("--cuda"), cancelBefore = args.Contains("--cancel-before");
             int? cancelAfter = null;
+#if FIXTURED_SLOT_SAMPLE
+            string? slotAcquisition = null;
+#endif
             List<string> positional = new List<string>();
             for (int i = 0; i < args.Length; i++)
             {
                 if (args[i] == "--cuda" || args[i] == "--cancel-before") continue;
+#if FIXTURED_SLOT_SAMPLE
+                if (args[i] == "--providers" && positional.Count == 4 && positional[0] == "slot" && positional[1] == "benchmark")
+                {
+                    positional.Add(args[i]);
+                    continue;
+                }
+                if (args[i] == "--acquisition")
+                {
+                    if (slotAcquisition != null || ++i == args.Length || args[i].StartsWith("--", StringComparison.Ordinal))
+                        throw new ArgumentException("Specify one --acquisition <acquisition.json> for slot inspect.");
+                    slotAcquisition = args[i];
+                    continue;
+                }
+#endif
                 if (args[i] == "--cancel-after-ms")
                 {
                     if (++i == args.Length || !int.TryParse(args[i], out int delay) || delay < 1) throw new ArgumentException("--cancel-after-ms requires a positive integer.");
@@ -61,7 +82,13 @@ internal static class Program
             command = positional.FirstOrDefault() ?? "";
             if (cancelBefore) cancellation.Cancel();
             cancellation.Token.ThrowIfCancellationRequested();
-            if ((cuda && command != "teach" && command != "inspect") || (cancelAfter.HasValue && command != "inspect" && command != "qr")) throw new ArgumentException("--cuda is for teach/inspect; --cancel-after-ms is for inspect.");
+            bool supportsDelayedCancel = command == "inspect" || command == "qr";
+#if FIXTURED_SLOT_SAMPLE
+            supportsDelayedCancel |= command == "slot" && positional.ElementAtOrDefault(1) is "inspect" or "benchmark" or "audit-splits";
+            if (slotAcquisition != null && (command != "slot" || positional.ElementAtOrDefault(1) != "inspect"))
+                throw new ArgumentException("--acquisition applies only to slot inspect.");
+#endif
+            if ((cuda && command != "teach" && command != "inspect") || (cancelAfter.HasValue && !supportsDelayedCancel)) throw new ArgumentException("--cuda is for teach/inspect; --cancel-after-ms is for inspect.");
             object report;
             switch (command)
             {
@@ -69,6 +96,10 @@ internal static class Program
                     return HostCommand.Run(positional, cancellation.Token, commandId);
                 case "qr":
                     return RunQr(positional, cancellation, cancelAfter, commandId, shotId);
+#if FIXTURED_SLOT_SAMPLE
+                case "slot":
+                    return SlotCommand.Run(positional, cancellation, cancelAfter, commandId, shotId, slotAcquisition);
+#endif
                 case "prepare" when positional.Count == 2:
                     report = Prepare(Path.GetFullPath(positional[1]), cancellation.Token);
                     break;
@@ -458,7 +489,7 @@ internal static class Program
         return bundle;
     }
 
-    private static byte[] ReadEntry(ZipArchiveEntry entry, int limit, CancellationToken token)
+    internal static byte[] ReadEntry(ZipArchiveEntry entry, int limit, CancellationToken token)
     {
         if (entry.Length < 1 || entry.Length > limit) throw new InvalidDataException("Invalid size for " + entry.FullName);
         using Stream stream = entry.Open();

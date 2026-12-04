@@ -88,6 +88,12 @@ namespace OpenVisionLab.Vision2D.Blob
             property.MAX_WIDTH = parameters.GetInt(nameof(property.MAX_WIDTH), property.MAX_WIDTH);
             property.MIN_HEIGHT = parameters.GetInt(nameof(property.MIN_HEIGHT), property.MIN_HEIGHT);
             property.MAX_HEIGHT = parameters.GetInt(nameof(property.MAX_HEIGHT), property.MAX_HEIGHT);
+            property.FillFractionGateEnabled = parameters.GetBool(nameof(property.FillFractionGateEnabled), property.FillFractionGateEnabled);
+            property.MinimumFillFraction = parameters.GetDouble(nameof(property.MinimumFillFraction), property.MinimumFillFraction);
+            property.MaximumFillFraction = parameters.GetDouble(nameof(property.MaximumFillFraction), property.MaximumFillFraction);
+            property.EccentricityGateEnabled = parameters.GetBool(nameof(property.EccentricityGateEnabled), property.EccentricityGateEnabled);
+            property.MinimumEccentricity = parameters.GetDouble(nameof(property.MinimumEccentricity), property.MinimumEccentricity);
+            property.MaximumEccentricity = parameters.GetDouble(nameof(property.MaximumEccentricity), property.MaximumEccentricity);
 
             BlobTool tool = new BlobTool();
             tool.SetProperty(property);
@@ -127,7 +133,13 @@ namespace OpenVisionLab.Vision2D.Blob
                     Integer(nameof(value.MIN_WIDTH), value.MIN_WIDTH),
                     Integer(nameof(value.MAX_WIDTH), value.MAX_WIDTH),
                     Integer(nameof(value.MIN_HEIGHT), value.MIN_HEIGHT),
-                    Integer(nameof(value.MAX_HEIGHT), value.MAX_HEIGHT)
+                    Integer(nameof(value.MAX_HEIGHT), value.MAX_HEIGHT),
+                    Boolean(nameof(value.FillFractionGateEnabled), value.FillFractionGateEnabled),
+                    Number(nameof(value.MinimumFillFraction), value.MinimumFillFraction),
+                    Number(nameof(value.MaximumFillFraction), value.MaximumFillFraction),
+                    Boolean(nameof(value.EccentricityGateEnabled), value.EccentricityGateEnabled),
+                    Number(nameof(value.MinimumEccentricity), value.MinimumEccentricity),
+                    Number(nameof(value.MaximumEccentricity), value.MaximumEccentricity)
                 },
                 Array.Empty<VisionPipelineArtifactDescriptor>());
         }

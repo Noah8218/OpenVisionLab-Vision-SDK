@@ -32,5 +32,13 @@ namespace OpenVisionLab.Vision2D.Blob
         public int MAX_WIDTH { get; set; } = 1000000;
         public int MIN_HEIGHT { get; set; } = 0;
         public int MAX_HEIGHT { get; set; } = 1000000;
+        /// <summary>Apply inclusive occupancy bounds to candidates. Legacy results retain the area and mask filters.</summary>
+        public bool FillFractionGateEnabled { get; set; }
+        public double MinimumFillFraction { get; set; }
+        public double MaximumFillFraction { get; set; } = 1D;
+        /// <summary>Apply inclusive pixel-moment eccentricity bounds to candidates. A component with zero spread is rejected.</summary>
+        public bool EccentricityGateEnabled { get; set; }
+        public double MinimumEccentricity { get; set; }
+        public double MaximumEccentricity { get; set; } = 1D;
     }
 }

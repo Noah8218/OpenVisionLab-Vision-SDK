@@ -11,6 +11,7 @@ using System.Threading.Tasks;
 using static OpenVisionLab.Inspection.Smoke.SmokeAssert;
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 
 namespace OpenVisionLab.Inspection.Smoke
 {
@@ -22,23 +23,36 @@ namespace OpenVisionLab.Inspection.Smoke
     {
         internal static IEnumerable<SmokeCase> Cases()
         {
+            yield return new SmokeCase("Caliper locally refined candidate coordinates, flat and unsupported peaks under global tie", TestLocalCandidates);
             yield return new SmokeCase("Caliper C01 analytic line normals horizontal vertical and diagonal", TestLines);
             yield return new SmokeCase("Caliper C02 independently authored forward gradient subpixel and polarity", TestSubpixel);
+            yield return new SmokeCase("Caliper profile window signed line response and subpixel location", TestProfileWindowLines);
+            yield return new SmokeCase("Caliper profile window circle geometry and competing edges", TestProfileWindowShapes);
+            yield return new SmokeCase("Caliper profile window support boundaries restore and recovery", TestProfileWindowBoundaries);
+            yield return new SmokeCase("Caliper captured profile signed bins, competing peaks, clipping and recovery", TestCapturedProfiles);
+            yield return new SmokeCase("Caliper measurement only borrowed ROI, missing geometry, validation and cancellation", TestMeasurementOnly);
+            yield return new SmokeCase("Caliper affine identity, local extent, clipping and cancellation", TestAffineCaliper);
+            yield return new SmokeCase("Caliper affine local circle on projected and reflected ellipses", TestAffineEllipse);
             yield return new SmokeCase("Caliper C03 tied peaks polarity and explicit ordering", TestPeakSelection);
             yield return new SmokeCase("Caliper C04 blank depth and padded ROI equivalence", TestInputBoundaries);
             yield return new SmokeCase("Caliper C05 clipping rejects incomplete four-neighbor samples", TestClipping);
             yield return new SmokeCase("Caliper C05 invalid-bin bridge must not invent an edge", TestInvalidBinBridge);
             yield return new SmokeCase("Caliper C05 normal profile coverage requires explicit partial choice", TestProfileCoverage);
             yield return new SmokeCase("Caliper C06 C07 circle geometry and explicit quality", TestCircles);
+            yield return new SmokeCase("Caliper quality reasons distinguish inclusive limits and one ULP under comma culture", TestQualityReasons);
             yield return new SmokeCase("Caliper C08 outlier removal cutoff and single refit cap", TestOutlier);
             yield return new SmokeCase("Caliper C08 deterministic equal outlier policy", TestEqualOutliers);
             yield return new SmokeCase("Caliper C11 factory settings and clone contract", TestFactory);
             yield return new SmokeCase("Caliper DEV05 serialized opt-in quality Pipeline executes all acceptance states", TestQualityPipeline);
             yield return new SmokeCase("Caliper DEV10 source-pixel diagnostic overlays preserve geometry decisions and station IDs", TestDiagnosticOverlays);
             yield return new SmokeCase("Caliper C07 C10 independent fit degeneracy and translated coordinates", TestFitBoundaries);
+            yield return new SmokeCase("Caliper section width analytic intersections, rotation and normal sign", TestSectionWidth);
+            yield return new SmokeCase("Caliper section width quality, support, ordering and recovery", TestSectionWidthRejection);
+            yield return new SmokeCase("Caliper section width local evidence rejects a central gap", TestLocalSectionSupport);
             yield return new SmokeCase("Caliper C09 retained result survives absence cancellation and disposal", TestLifetime);
             yield return new SmokeCase("Caliper C09 active sampling cancellation and recovery", TestActiveCancellation);
             yield return new SmokeCase("Caliper C10 invalid finite and allocation boundaries fail safely", TestInvalidGeometry);
+            foreach (var test in RadialEdgeTrackSmokeSuite.Cases()) yield return test;
         }
 
         private static RotatedCaliperToolProperty Options(double centerX, double centerY, double angle)
@@ -106,7 +120,307 @@ namespace OpenVisionLab.Inspection.Smoke
             }
         }
 
-        private static void TestPeakSelection()
+        private static void TestProfileWindowLines()
+        {
+            using RotatedCaliperTool tool = new RotatedCaliperTool();
+            RotatedCaliperToolProperty options = Options(43, 48, -90);
+            options.TangentWidth = 0; options.TangentSampleCount = 1;
+            Require(options.ContrastWindowSamples == 1, "Legacy calipers must default to adjacent differences.");
+            void CheckFit(Mat image, int window, double signedResponse, double offset)
+            {
+                options.ContrastWindowSamples = window;
+                tool.SetProperty(options);
+                using VisionToolResult result = tool.Execute(image);
+                Require(result.Success && result.CaliperMeasurement.UsedPointIds.Count == options.StationCount, "Every independently authored line station must fit.");
+                foreach (var station in result.CaliperMeasurement.Stations)
+                {
+                    Require(station.Status == CaliperStationStatus.EdgeFound, "Missing station observation.");
+                    RequireApproximately(station.Contrast.Value, signedResponse, 1e-9, "Wrong signed flank response.");
+                    RequireApproximately(station.RawPeakPosition.Value, 9.5, 1e-9, "Peak must remain at the half-bin boundary.");
+                    RequireApproximately(station.SubpixelOffset.Value, offset, 1e-9, "Wrong three-response vertex.");
+                    RequireApproximately(station.EdgePoint.Value.X, 42.5 + offset, 1e-9, "Window or polarity shifted the source-pixel position.");
+                }
+            }
+            foreach (bool rising in new[] { true, false })
+            {
+                int sign = rising ? 1 : -1;
+                options.Polarity = rising ? CaliperPolarity.Rising : CaliperPolarity.Falling;
+                using Mat curved = FiveGradientProfile(96, 96, 40, rising);
+                // The three signed-response magnitudes surrounding the maximum are [30,36,34] and [76,92,84].
+                CheckFit(curved, 1, sign * 36, 0.25);
+                CheckFit(curved, 3, sign * 92, 1d / 6);
+
+                using Mat weak = ColumnProfile(96, 96, 40, new byte[] { 100, 101, 103, 106, 108, 109 }, rising);
+                options.ContrastWindowSamples = 1;
+                tool.SetProperty(options);
+                using (VisionToolResult adjacent = tool.Execute(weak))
+                    Require(!adjacent.Success && adjacent.CaliperMeasurement.Stations.All(s => s.Status == CaliperStationStatus.NoEdge),
+                        "The largest adjacent difference is 3, below the unchanged threshold of 5.");
+                // The center response is (106 + 108 + 109 - 100 - 101 - 103) / 3 = 19/3.
+                // Both neighboring responses are 16/3, so the vertex is exactly centered.
+                CheckFit(weak, 3, sign * (19d / 3), 0);
+            }
+        }
+
+        private static void TestAffineCaliper()
+        {
+            using var source = FiveGradientProfile(96,96,40);
+            var settings = Options(43,48,-90);
+            var local = source.Size();
+            var origin = new Point2d(0,0); var ax = new Point2d(1,0); var ay = new Point2d(0,1);
+            var regular = RotatedCaliperTool.Measure(source,settings,true);
+            var mapped = RotatedCaliperTool.MeasureAffine(source,local,origin,ax,ay,settings,true);
+            Require(mapped.LocalMeasurement.Line.CenterX==regular.Line.CenterX && mapped.SourceImageSize==source.Size()
+                && mapped.LocalMeasurement.Stations.Select(s=>s.EdgePoint).SequenceEqual(regular.Stations.Select(s=>s.EdgePoint)),
+                "Identity affine caliper changed station geometry.");
+            var clipped = RotatedCaliperTool.MeasureAffine(source,new Size(40,96),origin,ax,ay,settings,true);
+            Require(!clipped.LocalMeasurement.MeasurementEstablished && clipped.LocalMeasurement.Stations.All(s=>
+                s.Status==CaliperStationStatus.InsufficientCoverage && s.Profile.GetGrayLevel(20)==null),
+                "Source data from outside the declared local extent supplied a phantom scan.");
+            RequireThrows<ArgumentOutOfRangeException>(()=>RotatedCaliperTool.MeasureAffine(source,new Size(0,96),origin,ax,ay,settings));
+            RequireThrows<ArgumentException>(()=>RotatedCaliperTool.MeasureAffine(source,local,origin,ax,ax,settings));
+            RequireThrows<ArgumentOutOfRangeException>(()=>mapped.MapToSource(new Point2d(double.NaN,1)));
+            RequireThrows<OperationCanceledException>(()=>RotatedCaliperTool.MeasureAffine(source,local,origin,ax,ay,settings,false,new CancellationToken(true)));
+            Require(RotatedCaliperTool.MeasureAffine(source,local,origin,ax,ay,settings).LocalMeasurement.MeasurementEstablished,
+                "Affine caliper did not recover.");
+        }
+
+        private static void TestAffineEllipse()
+        {
+            foreach (bool reflected in new[]{false,true})
+            {
+                double a=reflected?-1.45:1.45,b=.25,c=.2,d=1.1;
+                var origin=new Point2d(reflected?156.3:31.3,27.1);
+                using var image=new Mat(190,220,MatType.CV_8UC1);
+                for(int y=0;y<image.Height;y++)
+                for(int x=0;x<image.Width;x++)
+                {
+                    double sx=x-origin.X,sy=y-origin.Y;
+                    double dx=(d*sx-b*sy)/(a*d-b*c)-40.25,dy=(-c*sx+a*sy)/(a*d-b*c)-38.75;
+                    double r=Math.Sqrt(dx*dx+dy*dy);
+                    image.Set(y,x,(byte)Math.Round(120+85*Math.Tanh((r-19.75)/1.05)));
+                }
+                var p=Options(40,39,0);
+                p.Shape=CaliperShape.Circle;p.Radius=20;p.StationCount=24;p.AngularPitchDegrees=15;
+                p.QualityGateEnabled=true;p.MinimumPointCount=22;p.MaximumCircleGapDegrees=35;
+                var mapped=RotatedCaliperTool.MeasureAffine(image,new Size(90,84),origin,new Point2d(a,c),new Point2d(b,d),p,true);
+                var e=mapped.LocalMeasurement;
+                Require(e.Acceptance==CaliperAcceptance.Accepted && mapped.IsReflected==reflected && e.InputImageSize==new Size(90,84),
+                    "Projected ring was not accepted in local coordinates.");
+                RequireApproximately(e.Circle.CenterX,40.25,.45,"Local center X error.");
+                RequireApproximately(e.Circle.CenterY,38.75,.45,"Local center Y error.");
+                RequireApproximately(e.Circle.Radius,19.75,.45,"Local radius error.");
+                var source=mapped.MapToSource(new Point2d(e.Circle.CenterX,e.Circle.CenterY));
+                RequireApproximately(source.X,origin.X+a*40.25+b*38.75,.7,"Mapped overlay center X error.");
+                RequireApproximately(source.Y,origin.Y+c*40.25+d*38.75,.7,"Mapped overlay center Y error.");
+                Require(e.Stations.All(s=>s.Contrast>0 && s.Profile.SampleCount==p.ScanSampleCount),"Original pixel evidence lost.");
+            }
+        }
+
+        private static void TestMeasurementOnly()
+        {
+            var p = Options(43, 48, -90);
+            CaliperMeasurementEvidence evidence;
+            using (var parent = new Mat(108, 132, MatType.CV_8UC1, Scalar.All(127)))
+            using (var roi = new Mat(parent, new Rect(7, 4, 96, 96)))
+            using (var input = FiveGradientProfile(96, 96, 40, true))
+            using (var tool = new RotatedCaliperTool())
+            {
+                input.CopyTo(roi);
+                tool.SetProperty(p);
+                tool.CaptureStationProfiles = true;
+                using var normal = tool.Execute(roi);
+                evidence = RotatedCaliperTool.Measure(roi, p, true);
+                Require(normal.Success && evidence.Line.CenterX == normal.CaliperMeasurement.Line.CenterX
+                    && evidence.UsedPointIds.SequenceEqual(normal.CaliperMeasurement.UsedPointIds), "Strided evidence changed.");
+                foreach (var s in evidence.Stations)
+                {
+                    var baseline = normal.CaliperMeasurement.Stations[s.StationId];
+                    Require(s.EdgePoint == baseline.EdgePoint && s.Contrast == baseline.Contrast
+                        && s.Profile.CandidateResponseIndices.SequenceEqual(baseline.Profile.CandidateResponseIndices),
+                        "Direct ROI observation differs.");
+                }
+                RequireThrows<ArgumentNullException>(() => RotatedCaliperTool.Measure(null, p));
+                RequireThrows<ArgumentNullException>(() => RotatedCaliperTool.Measure(roi, null));
+                using var rgb = new Mat(96, 96, MatType.CV_8UC3);
+                RequireThrows<ArgumentException>(() => RotatedCaliperTool.Measure(rgb, p));
+                RequireThrows<OperationCanceledException>(() => RotatedCaliperTool.Measure(roi, p, false, new CancellationToken(true)));
+                var invalid = Options(43, 48, -90);
+                invalid.ScanSampleCount = 2;
+                RequireThrows<ArgumentException>(() => RotatedCaliperTool.Measure(roi, invalid));
+                roi.SetTo(Scalar.All(10));
+                var blank = RotatedCaliperTool.Measure(roi, p);
+                Require(!blank.MeasurementEstablished && blank.Stations.Count == p.StationCount && blank.Stations.All(s => s.Profile == null),
+                    "Missing data lost or prior evidence returned.");
+                Require(normal.ResultImage.At<byte>(48, 45) == input.At<byte>(48, 45) && parent.At<byte>(0, 0) == 127,
+                    "Normal result snapshot or ROI border changed.");
+            }
+            Require(evidence.Stations[0].Profile.GetGrayLevel(10).HasValue && evidence.Line != null,
+                "Returned managed evidence depended on a disposed caller image.");
+        }
+
+        private static void TestLocalCandidates()
+        {
+            int[] gradients={24,0,0,8,32,16,0,0,0,0,16,32,8,0,0,0,12,12,0,0};
+            byte[] bins=new byte[21];bins[0]=15;
+            for(int i=0;i<20;i++)bins[i+1]=(byte)(bins[i]+gradients[i]);
+            var settings=Options(43,48,-90);settings.MinimumContrast=10;
+            foreach(bool rising in new[]{true,false})
+            foreach(var mode in new[]{rising?CaliperPolarity.Rising:CaliperPolarity.Falling,CaliperPolarity.Either})
+            {
+                settings.Polarity=mode;
+                using var m=ColumnProfile(96,96,33,bins,rising);
+                var s=RotatedCaliperTool.Measure(m,settings,true).Stations[4];var profile=s.Profile;
+                Require(s.Status==CaliperStationStatus.Ambiguous && !s.EdgePoint.HasValue &&
+                    profile.CandidateResponseIndices.SequenceEqual(new[]{0,4,11,16,17}),"Global tie or raw schedule changed.");
+                var peaks=Enumerable.Range(0,5).Select(profile.GetCandidate).ToArray();
+                Require(peaks[0].LocalStatus==CaliperStationStatus.UnsupportedPeak && !peaks[0].EdgePoint.HasValue &&
+                    peaks.Skip(3).All(q=>q.LocalStatus==CaliperStationStatus.FlatPeak && !q.NormalOffsetPx.HasValue),"An unresolved local peak supplied coordinates.");
+                for(int i=1;i<=2;i++)
+                {
+                    var q=peaks[i];double delta=i==1?.1:-.1;
+                    Require(q.LocalStatus==CaliperStationStatus.EdgeFound && q.SignedContrast==(rising?32:-32),"Signed local candidate was lost.");
+                    RequireApproximately(q.SubpixelOffset.Value,delta,1e-12,"Wrong peak interpolation.");
+                    RequireApproximately(q.NormalOffsetPx.Value,-10+q.ResponseIndex+.5+delta,1e-12,"Wrong scan coordinate.");
+                    RequireApproximately(q.EdgePoint.Value.X,43+q.NormalOffsetPx.Value,1e-12,"Wrong image coordinate.");
+                }
+                RequireThrows<ArgumentOutOfRangeException>(()=>profile.GetCandidate(-1));
+                RequireThrows<ArgumentOutOfRangeException>(()=>profile.GetCandidate(5));
+            }
+        }
+
+        private static void TestCapturedProfiles()
+        {
+            CaliperStationProfile saved = null;
+            using (var tool = new RotatedCaliperTool())
+            {
+                var settings = Options(43, 48, -90);
+                byte[] staircase = Enumerable.Range(33, 21).Select(x => (byte)(x < 39 ? 0 : x < 48 ? 80 : 200)).ToArray();
+                foreach (int flank in new[] { 1, 3 })
+                foreach (bool rising in new[] { true, false })
+                {
+                    using var image = ColumnProfile(96, 96, 33, staircase, rising);
+                    settings.ContrastWindowSamples = flank;
+                    settings.Polarity = rising ? CaliperPolarity.Rising : CaliperPolarity.Falling;
+                    tool.SetProperty(settings);
+                    tool.CaptureStationProfiles = false;
+                    using var normal = tool.Execute(image);
+                    Require(normal.CaliperMeasurement.Stations.All(s => s.Profile == null), "Default path retained traces.");
+                    tool.CaptureStationProfiles = true;
+                    using var traced = tool.Execute(image);
+                    var off = normal.CaliperMeasurement;
+                    var on = traced.CaliperMeasurement;
+                    Require(normal.Success && traced.Success && on.Line.CenterX == off.Line.CenterX
+                        && on.UsedPointIds.SequenceEqual(off.UsedPointIds), "Capture changed selection or fit.");
+                    var station = on.Stations[4];
+                    saved = station.Profile;
+                    Require(saved.StartOffsetPx == -10 && saved.SampleStepPx == 1 && saved.SampleCount == 21 && saved.FlankSampleCount == flank,
+                        "Wrong normal scan coordinates.");
+                    Require(saved.CandidateResponseIndices.SequenceEqual(new[] { 5, 14 }) && station.RawPeakPosition == 14.5,
+                        "Alternative or winning peak lost.");
+                    var selected=saved.GetCandidate(1);
+                    Require(selected.EdgePoint==station.EdgePoint && selected.SubpixelOffset==station.SubpixelOffset &&
+                        selected.SignedContrast==station.Contrast,"Selected and locally refined evidence differ.");
+                    for (int i = 0; i < 21; i++)
+                    {
+                        double original = rising ? staircase[i] : 255 - staircase[i];
+                        RequireApproximately(saved.GetGrayLevel(i).Value, original, 1e-9, "Captured source bin differs.");
+                    }
+                    for (int j = 0; j < 20; j++)
+                    {
+                        var response = saved.GetSignedResponse(j);
+                        if (j < flank - 1 || j + flank >= 21) { Require(!response.HasValue, "Incomplete flank exposed."); continue; }
+                        double difference = 0;
+                        for (int k = 0; k < flank; k++) difference += staircase[j + 1 + k] - staircase[j - k];
+                        RequireApproximately(response.Value, (rising ? 1 : -1) * difference / flank, 1e-9, "Wrong signed response.");
+                    }
+                }
+                settings.CenterX = 3;
+                tool.SetProperty(settings);
+                using var blank = new Mat(96, 96, MatType.CV_8UC1, Scalar.All(17));
+                using var clipped = tool.Execute(blank);
+                var missing = clipped.CaliperMeasurement.Stations[4];
+                Require(missing.Status == CaliperStationStatus.InsufficientCoverage && missing.Profile.GetGrayLevel(0) == null
+                    && missing.Profile.GetGrayLevel(10) == 17 && missing.Profile.GetSignedResponse(10) == null
+                    && missing.Profile.CandidateResponseIndices.Count == 0, "Coverage failure fabricated a response.");
+                RequireThrows<ArgumentOutOfRangeException>(() => missing.Profile.GetGrayLevel(-1));
+                RequireThrows<ArgumentOutOfRangeException>(() => missing.Profile.GetSignedResponse(20));
+                RequireThrows<OperationCanceledException>(() => tool.Execute(blank, new CancellationToken(true)));
+                Require(tool.LatestMeasurement == null, "Cancellation published earlier traces.");
+                settings.CenterX = 43;
+                tool.SetProperty(settings);
+                using var retry = tool.Execute(blank);
+                Require(retry.CaliperMeasurement.Stations[4].Profile.GetSignedResponse(10) == 0, "A valid flat response was lost on retry.");
+            }
+            Require(saved.GetSignedResponse(14) == -120, "Trace changed after subsequent execution and disposal.");
+        }
+
+        private static void TestProfileWindowShapes()
+        {
+            using Mat circle = CircleStep(148, 132, 67, 58, 21);
+            using RotatedCaliperTool tool = new RotatedCaliperTool();
+            RotatedCaliperToolProperty options = Options(67, 58, 0);
+            options.Shape = CaliperShape.Circle; options.Radius = 21; options.StationCount = 4; options.AngularPitchDegrees = 90;
+            options.ScanLength = 12; options.ScanSampleCount = 13; options.TangentWidth = 0; options.TangentSampleCount = 1;
+            options.ContrastWindowSamples = 3; options.QualityGateEnabled = true; options.MinimumPointCount = 4;
+            options.MinimumCircleCoverageDegrees = 269; options.MaximumCircleGapDegrees = 91;
+            tool.SetProperty(options);
+            using VisionToolResult measured = tool.Execute(circle);
+            var e = measured.CaliperMeasurement;
+            Require(measured.Success && e.Acceptance == CaliperAcceptance.Accepted && e.UsedPointIds.Count == 4,
+                "All four independently authored radial transitions must support the circle.");
+            RequireApproximately(e.Circle.CenterX, 67, 1e-9, "Wrong circle center X.");
+            RequireApproximately(e.Circle.CenterY, 58, 1e-9, "Wrong circle center Y.");
+            // The first bright cardinal pixel is at radius 21; the profile step is halfway from radius 20 to 21.
+            RequireApproximately(e.Circle.Radius, 20.5, 1e-9, "Radial step geometry must survive the wider contrast window.");
+            CheckPeakSelection(3);
+        }
+
+        private static void TestProfileWindowBoundaries()
+        {
+            var pipeline = new VisionPipeline { SchemaVersion = 2 };
+            var step = new VisionPipelineStep { ToolType = "rotatedCaliper" };
+            pipeline.Steps.Add(step);
+            foreach (int window in new[] { 1, 3 })
+            {
+                if (window == 3) step.Parameters[nameof(RotatedCaliperToolProperty.ContrastWindowSamples)] = "3";
+                var restored = VisionPipelineSerializer.Deserialize(VisionPipelineSerializer.Serialize(pipeline));
+                using var restoredTool = (RotatedCaliperTool)VisionPipelineToolFactory.Create(restored.Steps.Single());
+                Require(restoredTool.property.ContrastWindowSamples == window && restoredTool.LatestMeasurement == null, "Missing/default and explicit windows must restore without execution.");
+            }
+
+            CheckDisconnectedProfile(3);
+            using Mat source = LineStep(96, 96, 1, 0, 41);
+            using RotatedCaliperTool tool = new RotatedCaliperTool();
+            RotatedCaliperToolProperty options = Options(44, 48, -90);
+            options.TangentWidth = 0; options.TangentSampleCount = 1; options.ScanLength = 12; options.ScanSampleCount = 13;
+            options.ContrastWindowSamples = 3;
+            tool.SetProperty(options);
+            using (var truncated = tool.Execute(source))
+                Require(!truncated.Success && truncated.CaliperMeasurement.Stations.All(s => s.Status == CaliperStationStatus.UnsupportedPeak && !s.EdgePoint.HasValue),
+                    "The split at j=2 has six observed flank bins but no full response to its left for interpolation.");
+
+            options.CenterX = 40.5; options.ScanLength = 7; options.ScanSampleCount = 8;
+            foreach (int invalid in new[] { 0, 4, int.MaxValue })
+            {
+                options.ContrastWindowSamples = invalid;
+                tool.SetProperty(options);
+                using var rejected = tool.Execute(source);
+                Require(!rejected.Success && rejected.ErrorCode == VisionToolErrorCode.InvalidParameter && rejected.CaliperMeasurement == null,
+                    "Invalid flank counts must fail before sampling.");
+            }
+            options.ContrastWindowSamples = 3;
+            tool.SetProperty(options);
+            RequireThrows<OperationCanceledException>(() => tool.Execute(source, new CancellationToken(true)));
+            Require(tool.LatestMeasurement == null, "Canceled profile inspection cannot publish a previous fit.");
+            using var recovered = tool.Execute(source);
+            Require(recovered.Success, "The minimum eight-bin profile must recover with three bins per flank.");
+            RequireApproximately(recovered.CaliperMeasurement.Line.CenterX, 40.5, 1e-9, "Wrong width-window boundary location after recovery.");
+        }
+
+        private static void TestPeakSelection() => CheckPeakSelection(1);
+
+        private static void CheckPeakSelection(int window)
         {
             using Mat image = new Mat(96, 96, MatType.CV_8UC1, Scalar.All(0));
             for (int y = 0; y < 96; y++)
@@ -114,6 +428,7 @@ namespace OpenVisionLab.Inspection.Smoke
                 image.Set(y, x, (byte)(x >= 40 && x < 44 || x >= 48 ? 220 : 0));
             using RotatedCaliperTool tool = new RotatedCaliperTool();
             RotatedCaliperToolProperty options = Options(45, 48, -90);
+            options.ContrastWindowSamples = window;
             options.TangentWidth = 0; options.TangentSampleCount = 1;
             options.Selection = CaliperSelection.Strongest;
             tool.SetProperty(options);
@@ -170,7 +485,9 @@ namespace OpenVisionLab.Inspection.Smoke
             Require(result.CaliperMeasurement.Stations.All(s => s.ValidSamples < s.ExpectedSamples), "Out-of-image bilinear neighbors must not count as observations.");
         }
 
-        private static void TestInvalidBinBridge()
+        private static void TestInvalidBinBridge() => CheckDisconnectedProfile(1);
+
+        private static void CheckDisconnectedProfile(int window)
         {
             // Independent geometry: x = 32 + q*(a+t+offset), y = 1.5 + q*(a-t-offset).
             // Four-neighbor sampling requires 0 <= x < 63 and 0 <= y < 3.
@@ -206,6 +523,7 @@ namespace OpenVisionLab.Inspection.Smoke
             for (int y = 0; y < 4; y++)
             for (int x = 0; x < 64; x++) image.Set(y, x, (byte)(x < 32 ? 10 : 220));
             RotatedCaliperToolProperty options = Options(32, 1.5, -45);
+            options.ContrastWindowSamples = window;
             options.StationCount = 2; options.StationPitch = 0.1;
             options.ScanLength = 60; options.ScanSampleCount = 61;
             options.TangentWidth = 40; options.TangentSampleCount = 2;
@@ -304,12 +622,18 @@ namespace OpenVisionLab.Inspection.Smoke
                 // per endpoint, hence at most 6 degrees combined angular error.
                 RequireApproximately(e.CircleCoverageDegrees.Value, 105, 6, "Partial-arc coverage differs from authored 105 degrees.");
                 RequireApproximately(e.MaximumCircleGapDegrees.Value, 255, 6, "Partial-arc gap differs from authored 255 degrees.");
+                RequireFailedLimits(e,
+                    ("CircleCoverage", e.CircleCoverageDegrees.Value, "<", "MinimumCircleCoverageDegrees", 120, "deg"),
+                    ("MaximumCircleGap", e.MaximumCircleGapDegrees.Value, ">", "MaximumCircleGapDegrees", 240, "deg"));
             }
             options.StationCount = 3; options.AngularPitchDegrees = 45;
             options.MinimumPointCount = 4; options.MinimumCircleCoverageDegrees = 0; options.MaximumCircleGapDegrees = 360;
             tool.SetProperty(options);
             using (VisionToolResult three = tool.Execute(image))
+            {
                 Require(three.Success && three.CaliperMeasurement.Acceptance == CaliperAcceptance.Rejected, "Geometrically solvable three-point circle must not bypass point-count quality.");
+                RequireFailedLimits(three.CaliperMeasurement, ("UsedPointCount", 3, "<", "MinimumPointCount", 4, "points"));
+            }
             options.StationCount = 24; options.AngularPitchDegrees = 15;
             options.ScanSampleCount = 13;
             options.QualityGateEnabled = true; options.MinimumPointCount = 25;
@@ -319,6 +643,109 @@ namespace OpenVisionLab.Inspection.Smoke
                 Require(rejected.Success && rejected.CaliperMeasurement.Acceptance == CaliperAcceptance.Rejected, "Quality rejection must retain successful geometry.");
                 HostOutcome outcome = HostOutcome.Caliper(rejected, rejected.CaliperMeasurement);
                 Require(outcome.Execution == "Completed" && outcome.MeasurementEstablished && outcome.Decision == "Fail", "Host must preserve measured quality failure.");
+            }
+        }
+
+        private static void TestQualityReasons()
+        {
+            using Mat image = CircleStep(160, 160, 80, 80, 30);
+            using var tool = new RotatedCaliperTool();
+            RotatedCaliperToolProperty p = Options(80, 80, 0);
+            p.Shape = CaliperShape.Circle; p.Radius = 30; p.StationCount = 24; p.AngularPitchDegrees = 15;
+            p.ScanLength = 12; p.ScanSampleCount = 13; p.TangentWidth = 0; p.TangentSampleCount = 1;
+            var fit = RotatedCaliperTool.Measure(image, p);
+            Require(fit.MeasurementEstablished && fit.Reason == string.Empty && fit.Acceptance == CaliperAcceptance.NotEvaluated,
+                "The disabled gate must retain its original reason and fit.");
+            double rms = fit.RmsResidual.Value, max = fit.MaxResidual.Value;
+            double coverage = fit.CircleCoverageDegrees.Value, gap = fit.MaximumCircleGapDegrees.Value;
+            Require(rms > 0 && max > 0 && coverage < 360 && gap > 0, "Fixture must allow independent stricter bounds.");
+            p.QualityGateEnabled = true;
+            p.MinimumPointCount = fit.UsedPointIds.Count;
+            p.MaximumRmsResidual = rms; p.MaximumResidual = max;
+            p.MinimumCircleCoverageDegrees = coverage; p.MaximumCircleGapDegrees = gap;
+
+            void RequireSameFit(CaliperMeasurementEvidence actual)
+            {
+                Require(actual.UsedPointIds.SequenceEqual(fit.UsedPointIds) && actual.Circle.CenterX == fit.Circle.CenterX
+                    && actual.Circle.CenterY == fit.Circle.CenterY && actual.Circle.Radius == fit.Circle.Radius
+                    && actual.RmsResidual == rms && actual.MaxResidual == max && actual.CircleCoverageDegrees == coverage
+                    && actual.MaximumCircleGapDegrees == gap, "Diagnostic limits changed the fit or retained support.");
+            }
+
+            void AcceptEqualLimits()
+            {
+                tool.SetProperty(p);
+                using var result = tool.Execute(image);
+                Require(result.Success && result.CaliperMeasurement.Acceptance == CaliperAcceptance.Accepted
+                    && result.CaliperMeasurement.Reason == string.Empty, "Exact limits, including retained count, must pass.");
+                RequireSameFit(result.CaliperMeasurement);
+            }
+
+            void Reject(params (string Name, double Actual, string Comparison, string Limit, double Bound, string Unit)[] limits)
+            {
+                tool.SetProperty(p);
+                using var result = tool.Execute(image);
+                Require(result.Success, "A quality failure must retain successful execution and geometry.");
+                RequireSameFit(result.CaliperMeasurement);
+                RequireFailedLimits(result.CaliperMeasurement, limits);
+            }
+
+            var rmsFailure = ("RmsResidual", rms, ">", "MaximumRmsResidual", Math.BitDecrement(rms), "px");
+            var maxFailure = ("MaxResidual", max, ">", "MaximumResidual", Math.BitDecrement(max), "px");
+            CultureInfo culture = CultureInfo.CurrentCulture;
+            try
+            {
+                CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("fr-FR");
+                AcceptEqualLimits();
+                p.MaximumRmsResidual = rmsFailure.Item5;
+                Reject(rmsFailure);
+                p.MaximumRmsResidual = rms; p.MaximumResidual = maxFailure.Item5;
+                Reject(maxFailure);
+                p.MaximumRmsResidual = rmsFailure.Item5;
+                Reject(rmsFailure, maxFailure);
+                p.MaximumRmsResidual = rms; p.MaximumResidual = max;
+                p.MinimumCircleCoverageDegrees = Math.BitIncrement(coverage);
+                Reject(("CircleCoverage", coverage, "<", "MinimumCircleCoverageDegrees", p.MinimumCircleCoverageDegrees, "deg"));
+                p.MinimumCircleCoverageDegrees = coverage; p.MaximumCircleGapDegrees = Math.BitDecrement(gap);
+                Reject(("MaximumCircleGap", gap, ">", "MaximumCircleGapDegrees", p.MaximumCircleGapDegrees, "deg"));
+                p.MaximumCircleGapDegrees = gap;
+                AcceptEqualLimits();
+
+                using Mat line = LineStep(160, 160, 0, 1, 80);
+                var lineSettings = Options(80, 80, 0);
+                lineSettings.QualityGateEnabled = true; lineSettings.MinimumPointCount = lineSettings.StationCount + 1;
+                var lineFit = RotatedCaliperTool.Measure(line, lineSettings);
+                Require(lineFit.Line != null && !lineFit.CircleCoverageDegrees.HasValue && !lineFit.MaximumCircleGapDegrees.HasValue,
+                    "A fitted line has no angular quality operands.");
+                RequireFailedLimits(lineFit, ("UsedPointCount", lineFit.UsedPointIds.Count, "<", "MinimumPointCount", lineSettings.MinimumPointCount, "points"));
+
+                using Mat flat = new Mat(160, 160, MatType.CV_8UC1, Scalar.All(80));
+                var absent = RotatedCaliperTool.Measure(flat, p);
+                Require(!absent.MeasurementEstablished && absent.Acceptance == CaliperAcceptance.NotEvaluated
+                    && absent.Reason == "Insufficient or ill-conditioned edge geometry.", "Station-only evidence keeps the original fit failure reason.");
+            }
+            finally { CultureInfo.CurrentCulture = culture; }
+        }
+
+        private static void RequireFailedLimits(CaliperMeasurementEvidence evidence,
+            params (string Name, double Actual, string Comparison, string Limit, double Bound, string Unit)[] limits)
+        {
+            Require(evidence.Acceptance == CaliperAcceptance.Rejected, "Only a rejected quality gate emits failed limits.");
+            string[] clauses = evidence.Reason.Split(". ", StringSplitOptions.None);
+            Require(clauses.Length == limits.Length + 1 && clauses[0] == "Fit rejected" && evidence.Reason.EndsWith('.'),
+                "Only failed clauses must appear in stable order: " + evidence.Reason);
+            for (int i = 0; i < limits.Length; i++)
+            {
+                var expected = limits[i];
+                string[] tokens = clauses[i + 1].TrimEnd('.').Split(' ');
+                Require(tokens.Length == 7 && tokens[0] == expected.Name && tokens[2] == expected.Unit
+                    && tokens[3] == expected.Comparison && tokens[4] == expected.Limit && tokens[6] == expected.Unit,
+                    "Wrong observed measurement, comparison, limit, or unit: " + clauses[i + 1]);
+                double actual = double.Parse(tokens[1], NumberStyles.Float, CultureInfo.InvariantCulture);
+                double bound = double.Parse(tokens[5], NumberStyles.Float, CultureInfo.InvariantCulture);
+                Require(BitConverter.DoubleToInt64Bits(actual) == BitConverter.DoubleToInt64Bits(expected.Actual)
+                    && BitConverter.DoubleToInt64Bits(bound) == BitConverter.DoubleToInt64Bits(expected.Bound)
+                    && (expected.Comparison == "<" ? actual < bound : actual > bound), "Display must round-trip the distinct failed operands.");
             }
         }
 
@@ -474,16 +901,14 @@ namespace OpenVisionLab.Inspection.Smoke
 
         private static bool FitPoints(CaliperShape shape, Point2d[] points, out CaliperLineGeometry line, out CaliperCircleGeometry circle)
         {
-            ConstructorInfo ctor = typeof(CaliperStationEvidence).GetConstructors(BindingFlags.Instance | BindingFlags.NonPublic).Single();
             var stations = new List<CaliperStationEvidence>();
             for (int i = 0; i < points.Length; i++)
-                stations.Add((CaliperStationEvidence)ctor.Invoke(new object[] { i, points[i], new Point2d(0, 1), 1, 1, 1,
-                    CaliperStationStatus.EdgeFound, null, null, null, points[i] }));
-            MethodInfo fit = typeof(RotatedCaliperTool).GetMethod("TryFit", BindingFlags.NonPublic | BindingFlags.Static);
-            object[] args = { stations, new RotatedCaliperToolProperty { Shape = shape }, null, null, null };
-            bool result = (bool)fit.Invoke(null, args);
-            line = (CaliperLineGeometry)args[2]; circle = (CaliperCircleGeometry)args[3];
-            return result;
+            {
+                stations.Add(new CaliperStationEvidence(i, points[i], new Point2d(0, 1), 1, 1, 1,
+                    CaliperStationStatus.EdgeFound, point: points[i]));
+            }
+            return RotatedCaliperTool.TryFit(stations, shape, new RotatedCaliperToolProperty().ConditioningEpsilon,
+                out line, out circle, out _);
         }
 
         private static void TestFitBoundaries()
@@ -504,6 +929,116 @@ namespace OpenVisionLab.Inspection.Smoke
             RequireApproximately(circle.CenterY, y, 0.001, "Translated circle center Y differs by more than the representable ULP.");
             RequireApproximately(circle.Radius, 10, 0.001, "Translated circle radius differs by more than the representable ULP.");
         }
+
+        private static void TestSectionWidth()
+        {
+            foreach (double degrees in new[] { -30d, 0d, 30d })
+            foreach (double width in new[] { 20d, 24d })
+            {
+                double radians = degrees * Math.PI / 180;
+                var u = new Point2d(Math.Cos(radians), Math.Sin(radians));
+                var v = new Point2d(-u.Y, u.X);
+                var firstCenter = new Point2d(40.25 + degrees / 3, 55.75 + width / 4);
+                var secondCenter = new Point2d(firstCenter.X + width * u.X, firstCenter.Y + width * u.Y);
+                var first = SectionEdge(firstCenter, u);
+                var second = SectionEdge(secondCenter, new Point2d(-u.X, -u.Y));
+                foreach (double station in new[] { 2.5, 12d })
+                {
+                    var start = new Point2d(firstCenter.X + station * v.X, firstCenter.Y + station * v.Y);
+                    var center = new Point2d(start.X + 3 * u.X, start.Y + 3 * u.Y);
+                    var measured = CaliperSectionWidth.Measure(first, second, center, new Point2d(7 * u.X, 7 * u.Y), 0);
+                    Require(measured.IsMeasured && measured.RejectedEdge == null, "Analytic parallel lines lost their supported intersection.");
+                    RequireApproximately(measured.WidthPx.Value, width, 1e-11, "Rotation/normal sign changed the source-pixel section width.");
+                    RequireApproximately(measured.FirstIntersection.Value.X, start.X, 1e-11, "Incorrect first intersection X.");
+                    RequireApproximately(measured.FirstIntersection.Value.Y, start.Y, 1e-11, "Incorrect first intersection Y.");
+                    RequireApproximately(measured.SecondIntersection.Value.X, start.X + width * u.X, 1e-11, "Incorrect second intersection X.");
+                    RequireApproximately(measured.SecondIntersection.Value.Y, start.Y + width * u.Y, 1e-11, "Incorrect second intersection Y.");
+                }
+            }
+
+            var left = SectionEdge(new Point2d(30, 48), new Point2d(1, 0));
+            var right = SectionEdge(new Point2d(50, 48), new Point2d(1, 0));
+            var oblique = CaliperSectionWidth.Measure(left, right, new Point2d(30, 48), new Point2d(4, 1), 0);
+            RequireApproximately(oblique.WidthPx.Value, 5 * Math.Sqrt(17), 1e-11, "An oblique section must measure the distance along the section.");
+            RequireApproximately(oblique.SecondIntersection.Value.Y, 53, 1e-11, "Oblique intersection Y differs from the independent line equation.");
+        }
+
+        private static void TestSectionWidthRejection()
+        {
+            var center = new Point2d(40, 50);
+            var rightCenter = new Point2d(60, 50);
+            var direction = new Point2d(1, 0);
+            var left = SectionEdge(center, direction);
+            var right = SectionEdge(rightCenter, direction);
+            void Reject(CaliperSectionWidth result, CaliperSectionWidthStatus expected, int? edge)
+            {
+                Require(result.Status == expected && result.RejectedEdge == edge && !result.IsMeasured &&
+                    !result.WidthPx.HasValue && !result.FirstIntersection.HasValue && !result.SecondIntersection.HasValue,
+                    "Rejected width exposed a measurement or the wrong reason: " + result.Status + ", edge " + result.RejectedEdge);
+            }
+            Reject(CaliperSectionWidth.Measure(null, right, center, direction, 1), CaliperSectionWidthStatus.MissingLine, 1);
+            Reject(CaliperSectionWidth.Measure(left, SectionEdge(rightCenter, direction, CaliperAcceptance.NotEvaluated), center, direction, 1),
+                CaliperSectionWidthStatus.QualityNotEvaluated, 2);
+            Reject(CaliperSectionWidth.Measure(SectionEdge(center, direction, CaliperAcceptance.Rejected), right, center, direction, 1),
+                CaliperSectionWidthStatus.QualityRejected, 1);
+            Reject(CaliperSectionWidth.Measure(left, SectionEdge(rightCenter, direction, size: new Size(90, 90)), center, direction, 1),
+                CaliperSectionWidthStatus.ImageSizeMismatch, null);
+            Reject(CaliperSectionWidth.Measure(left, right, center, new Point2d(1e-10, 1), 1), CaliperSectionWidthStatus.SectionParallelToEdge, 1);
+            Reject(CaliperSectionWidth.Measure(left, right, center, new Point2d(0, 0), 1), CaliperSectionWidthStatus.InvalidSection, null);
+            Reject(CaliperSectionWidth.Measure(left, right, center, direction, double.NaN), CaliperSectionWidthStatus.InvalidSection, null);
+            Reject(CaliperSectionWidth.Measure(left, right, center, direction, 91), CaliperSectionWidthStatus.InvalidSection, null);
+            var skew = SectionEdge(rightCenter, new Point2d(0.8, 0.6));
+            Reject(CaliperSectionWidth.Measure(left, skew, center, direction, 36), CaliperSectionWidthStatus.NonParallelEdges, null);
+            Require(CaliperSectionWidth.Measure(left, skew, center, direction, 37).IsMeasured, "Recipe parallelism limit was ignored.");
+            var trimmed = SectionEdge(rightCenter, direction, used: new[] { 1, 2 });
+            Reject(CaliperSectionWidth.Measure(left, trimmed, new Point2d(50, 56), direction, 1), CaliperSectionWidthStatus.OutsideEdgeSupport, 2);
+            Reject(CaliperSectionWidth.Measure(right, left, center, direction, 1), CaliperSectionWidthStatus.ReversedOrCoincidentEdges, null);
+            Reject(CaliperSectionWidth.Measure(left, left, center, direction, 1), CaliperSectionWidthStatus.ReversedOrCoincidentEdges, null);
+            RequireApproximately(CaliperSectionWidth.Measure(left, right, center, direction, 1).WidthPx.Value, 20, 0, "Valid geometry must recover.");
+        }
+
+        private static void TestLocalSectionSupport()
+        {
+            var center = new Point2d(40, 50);
+            var direction = new Point2d(1, 0);
+            var first = SectionEdge(new Point2d(30, 50), direction);
+            var second = SectionEdge(new Point2d(60, 50), direction, used: new[] { 0, 3 });
+            // The nearest retained points are 5 and 12 px from the requested cross section.
+            var legacy = CaliperSectionWidth.Measure(first, second, center, direction, 0);
+            Require(legacy.IsMeasured && legacy.WidthPx == 30 && legacy.SecondSupportDistancePx == null,
+                "The legacy span-only measure must remain available.");
+            var rejected = CaliperSectionWidth.Measure(first, second, center, direction, 0, 5);
+            Require(rejected.Status == CaliperSectionWidthStatus.InsufficientLocalSupport && rejected.RejectedEdge == 2
+                && rejected.WidthPx == null && rejected.FirstIntersection == null && rejected.SecondIntersection == null
+                && rejected.FirstSupportDistancePx == 5 && rejected.SecondSupportDistancePx == 12,
+                "Excluded samples inside the central gap must not support a width.");
+            var inclusive = CaliperSectionWidth.Measure(first, second, center, direction, 0, 12);
+            Require(inclusive.IsMeasured && inclusive.WidthPx == legacy.WidthPx && inclusive.SecondSupportDistancePx == 12,
+                "The support-distance limit must include equality.");
+            foreach (double invalid in new[] { -1d, double.PositiveInfinity, double.NaN })
+                Require(CaliperSectionWidth.Measure(first, second, center, direction, 0, invalid).Status == CaliperSectionWidthStatus.InvalidSection,
+                    "Invalid support radius was accepted.");
+        }
+
+        // Construct exact observations independently of the raster sampler and least-squares fit.
+        // The SDK keeps these constructors internal so application code receives evidence only from a caliper.
+        private static CaliperMeasurementEvidence SectionEdge(Point2d center, Point2d normal,
+            CaliperAcceptance quality = CaliperAcceptance.Accepted, int[] used = null, Size? size = null)
+        {
+            var stations = new CaliperStationEvidence[4];
+            double[] offsets = { -12, -5, 5, 12 };
+            for (int i = 0; i < stations.Length; i++)
+            {
+                var p = new Point2d(center.X - offsets[i] * normal.Y, center.Y + offsets[i] * normal.X);
+                stations[i] = new CaliperStationEvidence(i, p, normal, 1, 1, 1, CaliperStationStatus.EdgeFound, point: p);
+            }
+            var line = new CaliperLineGeometry(center.X, center.Y, normal.X, normal.Y);
+            int[] retained = used ?? new[] { 0, 1, 2, 3 };
+            int[] excluded = Enumerable.Range(0, stations.Length).Except(retained).ToArray();
+            return new CaliperMeasurementEvidence(size ?? new Size(128, 128), CaliperShape.Line, stations, retained, excluded,
+                line, null, 0d, 0d, null, null, quality, string.Empty, new RotatedCaliperToolProperty().ConditioningEpsilon);
+        }
+
         private static void TestLifetime()
         {
             using Mat source = LineStep(96, 96, 0, 1, 48);
@@ -629,7 +1164,11 @@ namespace OpenVisionLab.Inspection.Smoke
             // Forward differences 16,30,36,34,24 are
             // g(j)=36-4*j*j+2*j, j=-2..2. Vertex j=0.25, with
             // gradient locations at half pixels: x = firstColumn + 2.75.
-            byte[] values = { 0, 16, 46, 82, 116, 140 };
+            return ColumnProfile(width, height, firstColumn, new byte[] { 0, 16, 46, 82, 116, 140 }, rising);
+        }
+
+        private static Mat ColumnProfile(int width, int height, int firstColumn, byte[] values, bool rising)
+        {
             Mat image = new Mat(height, width, MatType.CV_8UC1);
             for (int y = 0; y < height; y++)
             for (int x = 0; x < width; x++)
