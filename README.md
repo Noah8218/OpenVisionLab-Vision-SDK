@@ -2,9 +2,64 @@
 
 **English** · [한국어](README.ko.md)
 
-OpenVisionLab is a C# library for measuring parts in 2D images, height maps and XYZ point clouds. It can locate a part, measure the width of a slot or the height of a step, and return the points used for the measurement. Your application captures the image, displays the result and applies the part tolerance.
+A C# and OpenCvSharp library for machine vision. You can call the algorithms used by the OpenVisionLab 2D workbench directly from your own application. The 3D tools work with height maps and XYZ point clouds.
 
-Source version **3.4.1** · [Changelog](CHANGELOG.md). The [GitHub package download](https://github.com/Noah8218/OpenVisionLab-Vision-SDK/releases/tag/v3.3.0-rc.2) is for **3.3.0-rc.2**. Build the packages from this checkout to run the example below.
+<a href="https://raw.githubusercontent.com/Noah8218/Noah8218/ba766a13ef3b6951aa56b84afa2b8b2dfb6f6651/assets/vision-sdk-challenge-mobile-en.gif"><img src="https://raw.githubusercontent.com/Noah8218/Noah8218/ba766a13ef3b6951aa56b84afa2b8b2dfb6f6651/assets/vision-sdk-challenge-mobile-en.gif" width="360" alt="PCB blob filtering, edge-based matching and other inspections, including 3D step height"></a>
+
+[GIF image and data credits](https://github.com/Noah8218/Noah8218/blob/ba766a13ef3b6951aa56b84afa2b8b2dfb6f6651/assets/vision-sdk-inspection-credits.md) · [Run the examples](#run-the-photo-examples) · [OpenVisionLab 2D](https://github.com/Noah8218/OpenVisionLab)
+
+## Edge detection and line fitting
+
+These two results come from the same Raspberry Pi photo. Canny picks up the USB lettering, solder pads and the connector edges. To fit just the two facing edges of the metal connectors, the example searches two strips of the photo. Cyan dots are the edge points used in the fit. Yellow lines run through them.
+
+<a href="samples/OpenVisionLab.PhotoEdges/edges.png"><img src="samples/OpenVisionLab.PhotoEdges/edges.png" width="320" alt="Canny edge map with the USB lettering and outlines of the connectors in white"></a>
+<a href="samples/OpenVisionLab.PhotoEdges/lines.png"><img src="samples/OpenVisionLab.PhotoEdges/lines.png" width="320" alt="Two yellow fitted lines and their cyan support points on the connector edges"></a>
+
+The caliper sampled 15 positions per strip and used 14 points for each line. Both tools read the same grayscale input.
+
+[Input photo](samples/OpenVisionLab.PhotoEdges/input.png) · [Run the example](samples/OpenVisionLab.PhotoEdges/README.md) · [Calling code](samples/OpenVisionLab.PhotoEdges/Program.cs) · [SDK Canny code](src/OpenVisionLab.Vision2D/OpenCV/Tool/EdgeDetectionTool.cs) · [Line fitting](src/OpenVisionLab.Vision2D/OpenCV/Tool/RotatedCaliperTool.cs)
+
+## Edge-based template matching
+
+The template is a crop of one inductor on an Xbox One motherboard. After a 17° rotation of the photo, the matcher found it at **16.96°** with a score of **99.0/100**. Digitally masking part of the inductor brought the score below the cutoff of 63, so the matcher returned no position.
+
+<img src="docs/images/pcb-edge-match.png" width="400" alt="Green SDK edge points over the matched inductor on the rotated Xbox motherboard photo">
+
+[Template](samples/OpenVisionLab.PhotoMatching/images/inductor.png) · [Occluded input](samples/OpenVisionLab.PhotoMatching/images/covered.png) · [Run the example](samples/OpenVisionLab.PhotoMatching/README.md) · [Calling code](samples/OpenVisionLab.PhotoMatching/Program.cs) · [Match scoring](https://github.com/Noah8218/OpenVisionLab-Vision-SDK/blob/3212bf43a8a5f7fe9f707f22eb0f32f1d55eaf0a/src/OpenVisionLab.Vision2D/OpenCV/Tool/EdgeBasedTemplateMatchingTool.cs#L1941)
+
+## Blob filtering
+
+The bright patch on a solder pad covers **393 px²**. The bright strip on a nearby IC lead covers **394 px²**. Both pass the same area filter.
+
+<img src="docs/images/blob-pad-lead-en.png" width="400" alt="Side-by-side details of a solder pad and an IC lead with bright areas of 393 and 394 square pixels">
+
+Thresholding this region yields 161 components. The area filter keeps 32 in the 300–2,000 px² range. Adding limits on fill fraction and eccentricity leaves five. One of the six hand-marked pads also drops out because its highlight falls below the fill threshold.
+
+[Input photo](samples/OpenVisionLab.PhotoBlobs/pcb2-0939.jpg) · [Run the example and see image credits](samples/OpenVisionLab.PhotoBlobs/README.md) · [Filter settings](samples/OpenVisionLab.PhotoBlobs/Program.cs) · [Blob implementation](src/OpenVisionLab.Vision2D.Blob/BlobTool.cs)
+
+Photo from [VisA](https://registry.opendata.aws/visa/) by Yang Zou and colleagues. The two details were cropped, enlarged and annotated. [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)
+
+<a id="clone-and-develop-on-another-pc"></a>
+<a id="run-the-photo-examples"></a>
+
+## Run the photo examples
+
+Source version **3.4.2**. The [downloadable GitHub packages](https://github.com/Noah8218/OpenVisionLab-Vision-SDK/releases/tag/v3.3.0-rc.2) are from 3.3.0-rc.2. Build the 3.4.2 packages from this checkout for these examples. [Changelog](CHANGELOG.md)
+
+On Windows x64, use PowerShell 7 and [.NET SDK 8.0.423](global.json). Run these commands from the repository root with nuget.org enabled for dependencies. Windows Server also needs Media Foundation for the bundled OpenCV runtime.
+
+```powershell
+$env:DOTNET_ADD_GLOBAL_TOOLS_TO_PATH = 'false'
+$feed = Join-Path $PWD 'artifacts/packages'
+$project = 'samples/OpenVisionLab.PhotoEdges/OpenVisionLab.PhotoEdges.csproj'
+dotnet pack OpenVisionLab.VisionSdk.sln -c Release -o "$feed"
+if ($LASTEXITCODE -ne 0) { throw 'dotnet pack failed' }
+dotnet restore $project "-p:RestoreAdditionalProjectSources=$feed"
+if ($LASTEXITCODE -ne 0) { throw 'dotnet restore failed' }
+dotnet run --project $project -c Release --no-restore
+```
+
+The default example reads the included board photo. Open `edges.png`, `lines.png` and `results.json` in `artifacts/photo-edges`. The matching and blob examples use the same package feed.
 
 ## Measure a slot
 
@@ -17,28 +72,15 @@ The [measurement demo](samples/OpenVisionLab.MeasurementDemo/README.md) generate
 
 The wider slot measures 24 px (12 mm). Both millimeter values come from a synthetic calibration grid. For a physical part, pass the known target coordinates and their observed image positions to `PlanarCalibrationTeaching.Teach` to calibrate your working plane. [Planar calibration](src/OpenVisionLab.Vision2D/README.md#teach-a-planar-calibration-and-measure-in-millimeters)
 
-<a id="clone-and-develop-on-another-pc"></a>
+Run the [measurement demo](samples/OpenVisionLab.MeasurementDemo/README.md) using the same local feed for the slot overlays, corner detections and measured coordinates in `results.json`.
 
-### Run the demo
-
-Use PowerShell 7 on Windows x64 with the .NET SDK specified in [global.json](global.json) (8.0.423). Windows Server also needs Media Foundation for the bundled OpenCV runtime. Run these commands from the repository root. Leave nuget.org enabled for the other dependencies. The restore command adds the folder containing the SDK packages you just built.
 
 ```powershell
-$env:DOTNET_ADD_GLOBAL_TOOLS_TO_PATH = 'false'
-$feed = Join-Path $PWD 'artifacts/packages'
 $demo = 'samples/OpenVisionLab.MeasurementDemo/OpenVisionLab.MeasurementDemo.csproj'
-$output = Join-Path $PWD 'artifacts/measurement-demo'
-
-dotnet pack OpenVisionLab.VisionSdk.sln -c Release -o "$feed"
-if ($LASTEXITCODE -ne 0) { throw 'dotnet pack failed' }
-
-dotnet restore $demo -p:SdkPackageVersion=3.4.1 "-p:RestoreAdditionalProjectSources=$feed"
+dotnet restore $demo -p:SdkPackageVersion=3.4.2 "-p:RestoreAdditionalProjectSources=$feed"
 if ($LASTEXITCODE -ne 0) { throw 'dotnet restore failed' }
-
-dotnet run --project $demo -c Release --no-restore -p:SdkPackageVersion=3.4.1 -- "$output"
+dotnet run --project $demo -c Release --no-restore -p:SdkPackageVersion=3.4.2 -- artifacts/measurement-demo
 ```
-
-Open `normal-overlay.png` and `missing-overlay.png` in `artifacts/measurement-demo` to compare the two cases. The same folder shows what `CornerTool.Configure` detects with limits of 4 and 12 corners. The measured coordinates are in `results.json`. Running the demo again replaces its output files.
 
 <a id="2d-quick-start"></a>
 

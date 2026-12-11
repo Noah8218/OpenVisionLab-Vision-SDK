@@ -2,9 +2,64 @@
 
 [English](README.md) · **한국어**
 
-C#으로 부품의 위치를 찾고 치수를 재는 라이브러리입니다. 2D 영상에서는 슬롯의 양쪽 벽을 찾아 폭을 재고, 3D 높이 맵에서는 두 면의 높이 차이를 구할 수 있습니다. 카메라 입력, 화면 표시, 도면 공차에 따른 합격 판정은 장비 프로그램에서 처리합니다.
+C#과 OpenCvSharp로 만든 컴퓨터 비전 라이브러리입니다. OpenVisionLab 2D 워크벤치에서 쓰는 알고리즘을 C# 프로그램에서도 직접 호출할 수 있습니다. 3D에서는 높이 맵과 XYZ 점군을 다룹니다.
 
-현재 소스 버전 **3.4.1** · [변경 이력](CHANGELOG.md). [GitHub에서 내려받을 수 있는 패키지](https://github.com/Noah8218/OpenVisionLab-Vision-SDK/releases/tag/v3.3.0-rc.2)는 **3.3.0-rc.2**입니다. 아래 예제는 이 저장소의 소스로 패키지를 만들어 실행합니다.
+<a href="https://raw.githubusercontent.com/Noah8218/Noah8218/ba766a13ef3b6951aa56b84afa2b8b2dfb6f6651/assets/vision-sdk-challenge-mobile-ko.gif"><img src="https://raw.githubusercontent.com/Noah8218/Noah8218/ba766a13ef3b6951aa56b84afa2b8b2dfb6f6651/assets/vision-sdk-challenge-mobile-ko.gif" width="360" alt="실제 기판에서 Blob을 고르고 회전한 패턴을 찾는 과정부터 3D 단차 측정까지"></a>
+
+[GIF에 사용한 사진과 데이터](https://github.com/Noah8218/Noah8218/blob/ba766a13ef3b6951aa56b84afa2b8b2dfb6f6651/assets/vision-sdk-inspection-credits.md) · [예제 실행](#run-the-photo-examples) · [OpenVisionLab 2D](https://github.com/Noah8218/OpenVisionLab)
+
+## 엣지 검출과 직선 피팅
+
+같은 Raspberry Pi 기판 사진입니다. Canny를 쓰면 USB 글자와 둥근 납땜 자국의 테두리까지 흰 선으로 나타납니다. 두 커넥터의 마주 보는 모서리만 찾을 때는 사진에 검색 구간 두 곳을 지정합니다. 청록색 점은 그 구간에서 찾은 경계점이고, 노란 선은 그 점에 맞춘 직선입니다.
+
+<a href="samples/OpenVisionLab.PhotoEdges/edges.png"><img src="samples/OpenVisionLab.PhotoEdges/edges.png" width="320" alt="Canny 결과. 검정 바탕에 커넥터와 글자의 경계가 흰색으로 보인다"></a>
+<a href="samples/OpenVisionLab.PhotoEdges/lines.png"><img src="samples/OpenVisionLab.PhotoEdges/lines.png" width="320" alt="원본 사진 위에 표시한 두 직선과 각 직선을 구하는 데 쓰인 점들"></a>
+
+위아래에서 각각 15곳을 훑었고, 각 직선에 14점을 사용했습니다. 두 도구 모두 같은 흑백 사진을 입력으로 받습니다.
+
+[입력 사진](samples/OpenVisionLab.PhotoEdges/input.png) · [실행 예제](samples/OpenVisionLab.PhotoEdges/README.md) · [호출 코드](samples/OpenVisionLab.PhotoEdges/Program.cs) · [SDK의 Canny 호출부](src/OpenVisionLab.Vision2D/OpenCV/Tool/EdgeDetectionTool.cs) · [직선 피팅 구현](src/OpenVisionLab.Vision2D/OpenCV/Tool/RotatedCaliperTool.cs)
+
+## 엣지 기반 템플릿 매칭
+
+Xbox One 기판에서 인덕터 하나를 잘라 템플릿으로 등록했습니다. 아래는 같은 사진을 17° 돌려 다시 찾은 결과입니다. SDK가 구한 각도는 **16.96°**, 점수는 **99.0/100**입니다. 사진에서 인덕터 일부를 디지털로 가리자 점수가 검출 기준 63에 못 미쳐 위치를 반환하지 않았습니다.
+
+<img src="docs/images/pcb-edge-match.png" width="400" alt="회전한 Xbox 기판에서 찾은 인덕터. SDK가 초록색 점으로 일치하는 윤곽을 표시했다">
+
+[템플릿](samples/OpenVisionLab.PhotoMatching/images/inductor.png) · [가린 사진](samples/OpenVisionLab.PhotoMatching/images/covered.png) · [실행 예제](samples/OpenVisionLab.PhotoMatching/README.md) · [호출 코드](samples/OpenVisionLab.PhotoMatching/Program.cs) · [매칭 점수 계산](https://github.com/Noah8218/OpenVisionLab-Vision-SDK/blob/3212bf43a8a5f7fe9f707f22eb0f32f1d55eaf0a/src/OpenVisionLab.Vision2D/OpenCV/Tool/EdgeBasedTemplateMatchingTool.cs#L1941)
+
+## Blob 분석
+
+납땜 패드에서 빛이 반사된 부분은 **393 px²**, 바로 옆 IC 핀에서 밝게 보이는 부분은 **394 px²**입니다. 면적만 보면 둘 다 통과합니다.
+
+<img src="docs/images/blob-pad-lead-ko.png" width="400" alt="같은 기판의 납땜 패드와 IC 핀 확대. 밝은 영역의 면적은 각각 393, 394 제곱픽셀이다">
+
+이 사진에서 밝은 영역은 161개입니다. 면적 범위를 300–2,000 px²로 좁히면 32개, 채움률과 길쭉한 정도까지 적용하면 5개가 남습니다. 눈으로 표시해 둔 패드 여섯 곳 중 한 곳은 채움률이 낮아 함께 빠졌습니다.
+
+[입력 사진](samples/OpenVisionLab.PhotoBlobs/pcb2-0939.jpg) · [실행 예제와 사진 출처](samples/OpenVisionLab.PhotoBlobs/README.md) · [필터 설정 코드](samples/OpenVisionLab.PhotoBlobs/Program.cs) · [Blob 구현](src/OpenVisionLab.Vision2D.Blob/BlobTool.cs)
+
+사진은 Yang Zou 외 연구진의 [VisA](https://registry.opendata.aws/visa/)에서 가져왔습니다. 두 영역을 잘라 확대하고 검출 결과를 표시했습니다. [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)
+
+<a id="clone-and-develop-on-another-pc"></a>
+<a id="run-the-photo-examples"></a>
+
+## 내 PC에서 실행하기
+
+현재 소스 버전은 **3.4.2**입니다. [GitHub에 올라온 패키지](https://github.com/Noah8218/OpenVisionLab-Vision-SDK/releases/tag/v3.3.0-rc.2)는 3.3.0-rc.2이므로, 이 예제에는 저장소에서 직접 만든 3.4.2 패키지를 사용합니다. [변경 이력](CHANGELOG.md)
+
+Windows x64, PowerShell 7, [.NET SDK 8.0.423](global.json)이 필요합니다. 저장소 루트에서 다음 명령을 실행하세요. nuget.org는 의존 패키지를 받을 수 있도록 켜 두세요. Windows Server에서는 번들 OpenCV 런타임에 Media Foundation도 필요합니다.
+
+```powershell
+$env:DOTNET_ADD_GLOBAL_TOOLS_TO_PATH = 'false'
+$feed = Join-Path $PWD 'artifacts/packages'
+$project = 'samples/OpenVisionLab.PhotoEdges/OpenVisionLab.PhotoEdges.csproj'
+dotnet pack OpenVisionLab.VisionSdk.sln -c Release -o "$feed"
+if ($LASTEXITCODE -ne 0) { throw 'dotnet pack failed' }
+dotnet restore $project "-p:RestoreAdditionalProjectSources=$feed"
+if ($LASTEXITCODE -ne 0) { throw 'dotnet restore failed' }
+dotnet run --project $project -c Release --no-restore
+```
+
+기본 예제는 포함된 기판 사진을 읽습니다. `artifacts/photo-edges`에서 `edges.png`, `lines.png`, `results.json`을 열어 보세요. 매칭과 Blob 예제도 같은 패키지 폴더를 사용합니다.
 
 ## 슬롯 폭 재기
 
@@ -17,28 +72,15 @@ C#으로 부품의 위치를 찾고 치수를 재는 라이브러리입니다. 2
 
 같은 설정으로 더 넓은 슬롯을 재면 24 px, 12 mm가 나옵니다. 여기서 mm 값은 합성 교정 격자를 기준으로 합니다. 실물 치수를 재려면 `PlanarCalibrationTeaching.Teach`에 교정판의 도면 좌표와 영상에서 찾은 대응점을 넘겨 측정 평면을 교정하세요. [평면 교정 방법](src/OpenVisionLab.Vision2D/README.md#teach-a-planar-calibration-and-measure-in-millimeters)
 
-<a id="clone-and-develop-on-another-pc"></a>
+같은 로컬 피드로 [측정 예제](samples/OpenVisionLab.MeasurementDemo/README.md)를 실행하면 정상 영상과 오른쪽 벽이 없는 영상의 오버레이, 코너 검출 결과, 측정 좌표가 담긴 `results.json`을 확인할 수 있습니다.
 
-### 예제 실행
-
-Windows x64에서 PowerShell 7과 [global.json](global.json)에 지정된 .NET SDK 8.0.423을 준비하세요. Windows Server에서는 번들 OpenCV 런타임을 사용하려면 Media Foundation도 필요합니다. 아래 명령은 저장소 루트에서 실행합니다. 의존 패키지를 받을 수 있도록 NuGet 설정에서 nuget.org를 켜 두세요. 복원 명령은 방금 만든 SDK 패키지 폴더도 함께 사용합니다.
 
 ```powershell
-$env:DOTNET_ADD_GLOBAL_TOOLS_TO_PATH = 'false'
-$feed = Join-Path $PWD 'artifacts/packages'
 $demo = 'samples/OpenVisionLab.MeasurementDemo/OpenVisionLab.MeasurementDemo.csproj'
-$output = Join-Path $PWD 'artifacts/measurement-demo'
-
-dotnet pack OpenVisionLab.VisionSdk.sln -c Release -o "$feed"
-if ($LASTEXITCODE -ne 0) { throw 'dotnet pack failed' }
-
-dotnet restore $demo -p:SdkPackageVersion=3.4.1 "-p:RestoreAdditionalProjectSources=$feed"
+dotnet restore $demo -p:SdkPackageVersion=3.4.2 "-p:RestoreAdditionalProjectSources=$feed"
 if ($LASTEXITCODE -ne 0) { throw 'dotnet restore failed' }
-
-dotnet run --project $demo -c Release --no-restore -p:SdkPackageVersion=3.4.1 -- "$output"
+dotnet run --project $demo -c Release --no-restore -p:SdkPackageVersion=3.4.2 -- artifacts/measurement-demo
 ```
-
-`artifacts/measurement-demo` 폴더의 `normal-overlay.png`와 `missing-overlay.png`를 열어 두 결과를 비교해 보세요. 같은 폴더에서 `CornerTool.Configure`의 최대 검출 수를 4개와 12개로 바꾼 결과도 비교할 수 있습니다. 측정 좌표는 `results.json`에 저장됩니다. 다시 실행하면 예제의 출력 파일을 덮어씁니다.
 
 <a id="2d-quick-start"></a>
 

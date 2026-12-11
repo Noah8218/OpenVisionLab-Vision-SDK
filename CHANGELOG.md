@@ -7,6 +7,16 @@ Notable changes to OpenVisionLab Vision SDK. The format follows
 
 ## [Unreleased]
 
+## [3.4.2] - 2026-12-11
+
+### Added
+
+- Add runnable C# examples for Canny edges, line fitting, edge-based template matching and blob filtering on PCB photos.
+
+### Changed
+
+- Lead the English and Korean READMEs with inspection GIFs and photo results, and link each example to its calling code and SDK implementation.
+
 ## [3.4.1] - 2026-12-04
 
 ### Changed
