@@ -17,7 +17,7 @@ OpenVisionLab 2D 워크벤치에서 쓰는 영상 처리 알고리즘을 C# 라�
 
 청록색 점은 캘리퍼가 찾은 경계점이고 노란 선은 그 점에 맞춘 직선입니다. 위아래 모서리에서 각각 15곳을 검사했고, 직선을 구하는 데 14점씩 썼습니다.
 
-[입력 사진](samples/OpenVisionLab.PhotoEdges/input.png) · [실행 예제](samples/OpenVisionLab.PhotoEdges/README.md) · [호출 코드](samples/OpenVisionLab.PhotoEdges/Program.cs) · [SDK의 Canny 호출](src/OpenVisionLab.Vision2D/OpenCV/Tool/EdgeDetectionTool.cs) · [직선 피팅 구현](src/OpenVisionLab.Vision2D/OpenCV/Tool/RotatedCaliperTool.cs)
+[입력 사진](samples/OpenVisionLab.PhotoEdges/input.png) · [실행 예제](samples/OpenVisionLab.PhotoEdges/README.md) · [호출 코드](samples/OpenVisionLab.PhotoEdges/Program.cs) · [SDK의 Canny 호출](src/OpenVisionLab.Vision2D/OpenCV/Tool/EdgeDetectionTool.cs) · [직선 피팅 구현](src/OpenVisionLab.Vision2D/OpenCV/Tool/RotatedCaliperTool.cs) · [두 선 사이의 간격](#usb-connector-gap)
 
 ## 엣지 기반 템플릿 매칭
 
@@ -44,9 +44,9 @@ Xbox One 기판 사진에서 인덕터 하나가 보이는 부분을 잘라 템�
 
 ## 내 PC에서 실행하기
 
-현재 소스 버전 **3.4.3** · [변경 이력](CHANGELOG.md)
+현재 소스 버전 **3.4.4** · [변경 이력](CHANGELOG.md)
 
-[GitHub에서 내려받을 수 있는 패키지](https://github.com/Noah8218/OpenVisionLab-Vision-SDK/releases/tag/v3.3.0-rc.2)는 3.3.0-rc.2입니다. 아래 명령은 현재 소스로 3.4.3 패키지를 만든 뒤 그 패키지로 예제를 실행합니다.
+[GitHub에서 내려받을 수 있는 패키지](https://github.com/Noah8218/OpenVisionLab-Vision-SDK/releases/tag/v3.3.0-rc.2)는 3.3.0-rc.2입니다. 아래 명령은 현재 소스로 3.4.4 패키지를 만든 뒤 그 패키지로 예제를 실행합니다.
 
 Windows x64에 [.NET SDK 8.0.423](global.json)과 PowerShell 7을 설치한 뒤, 저장소 폴더에서 다음 명령을 실행하세요. 의존 패키지를 받으려면 NuGet 패키지 원본에 nuget.org가 활성화돼 있어야 합니다. Windows Server에서 기본 제공 OpenCV 런타임을 쓰려면 Media Foundation도 필요합니다.
 
@@ -64,47 +64,43 @@ dotnet run --project $project -c Release --no-restore
 실행이 끝나면 `artifacts/photo-edges`에 결과가 생깁니다. `edges.png`에는 Canny가 찾은 윤곽이, `lines.png`에는 두 직선이 표시됩니다. 수치는 `results.json`에서 볼 수 있습니다. 매칭과 Blob 예제에서도 위에서 만든 패키지 폴더를 그대로 사용하세요.
 
 <a id="슬롯-폭-재기"></a>
+<a id="두-경계-사이의-거리-측정"></a>
+<a id="usb-connector-gap"></a>
 
-## 두 경계 사이의 거리 측정
+## USB 커넥터 사이의 간격 재기
 
-[폭 측정 예제](samples/OpenVisionLab.MeasurementDemo/README.md)는 양쪽 벽이 보이는 흑백 영상과 한쪽 벽을 지운 영상을 만들어 비교합니다. 왼쪽 벽에서 찾은 점은 청록색, 오른쪽은 주황색입니다. 노란 선의 길이가 그 위치에서 잰 폭입니다.
+라즈베리 파이 사진에서 두 USB 커넥터가 마주 보는 금속 모서리 사이를 쟀습니다. 주황색 선이 측정 위치입니다. 사진 왼쪽을 기준으로 `x = 306`인 곳에서 위쪽 모서리부터 아래쪽 모서리까지 수직으로 잽니다.
 
-| 양쪽 벽을 찾은 영상 | 오른쪽 벽이 없는 영상 |
-| --- | --- |
-| ![왼쪽과 오른쪽 벽에서 각각 9점을 찾고 노란 선을 따라 폭 20픽셀을 측정한 결과](docs/images/measurement-slot-normal.png) | ![왼쪽 벽에서만 9점을 찾아 폭을 측정할 수 없는 결과](docs/images/measurement-slot-missing.png) |
-| 폭 20 px. 예제의 교정값으로 환산하면 10 mm입니다. | 상태는 `NoSupportedPair`이고 폭은 `null`입니다. |
+<a href="samples/OpenVisionLab.PhotoEdges/gap.png"><img src="samples/OpenVisionLab.PhotoEdges/gap.png" width="400" alt="라즈베리 파이의 두 USB 커넥터 사이에 세로 측정선과 양 끝점을 표시한 사진"></a>
 
-더 넓은 슬롯에 같은 설정을 쓰면 24 px(12 mm)가 나옵니다. 예제의 mm 값은 합성 교정 격자를 기준으로 환산한 값입니다. 실제 사진에서 mm 단위로 재려면 교정판의 도면 좌표와 사진 속 대응점을 `PlanarCalibrationTeaching.Teach`에 넘겨 측정 평면을 교정하세요. [평면 교정 예제](src/OpenVisionLab.Vision2D/README.md#teach-a-planar-calibration-and-measure-in-millimeters)
+이 위치에서 두 모서리의 y좌표는 **124.292 px**와 **326.695 px**이고, 간격은 **202.40 px**입니다. 이 사진에는 교정값이 없어 결과는 픽셀로 표시합니다.
 
-앞에서 만든 `$feed`를 그대로 써서 [측정 예제](samples/OpenVisionLab.MeasurementDemo/README.md)를 실행할 수 있습니다. `artifacts/measurement-demo`에서 폭과 코너 검출 결과를 이미지로 확인하고, `results.json`에서 측정 좌표를 읽어 보세요.
+<a href="samples/OpenVisionLab.PhotoEdges/gap-masked.png"><img src="samples/OpenVisionLab.PhotoEdges/gap-masked.png" width="400" alt="아래 모서리를 가린 같은 사진. 위쪽 경계만 남고 간격은 측정되지 않는다"></a>
 
-```powershell
-$demo = 'samples/OpenVisionLab.MeasurementDemo/OpenVisionLab.MeasurementDemo.csproj'
-dotnet restore $demo -p:SdkPackageVersion=3.4.3 "-p:RestoreAdditionalProjectSources=$feed"
-if ($LASTEXITCODE -ne 0) { throw 'dotnet restore failed' }
-dotnet run --project $demo -c Release --no-restore -p:SdkPackageVersion=3.4.3 -- artifacts/measurement-demo
-```
+두 번째 사진에서는 회색 사각형으로 아래쪽 모서리를 가렸습니다. 같은 설정으로 다시 실행하면 위쪽 모서리만 잡힙니다. 결과는 `NoSupportedPair`, `widthPx`는 `null`입니다.
+
+[원본 사진](samples/OpenVisionLab.PhotoEdges/input.png) · [가린 입력 사진](samples/OpenVisionLab.PhotoEdges/lower-rim-masked.png) · [실행 방법](samples/OpenVisionLab.PhotoEdges/README.md) · [평면 교정과 mm 환산](src/OpenVisionLab.Vision2D/README.md#teach-a-planar-calibration-and-measure-in-millimeters)
 
 <a id="2d-quick-start"></a>
-
 <a id="c에서-폭을-구하는-부분"></a>
+<a id="c으로-두-경계-사이의-거리-구하기"></a>
 
-### C#으로 두 경계 사이의 거리 구하기
+### C#에서 간격 읽기
 
-`RotatedCaliperTool.Measure`로 왼쪽과 오른쪽 경계를 각각 찾습니다. `leftSettings`와 `rightSettings`는 각 경계를 어디에서 어느 방향으로 찾을지 정합니다. 3.4.0부터 제공하는 `CaliperEdgePairSelection.Select`에 두 결과를 넘기면 지정한 단면의 폭을 구합니다. `sectionCenter`는 단면의 중심이고 `sectionDirection`은 폭을 재는 방향입니다. 여기서는 원본 영상의 왼쪽에서 오른쪽으로 잽니다. [전체 코드](samples/OpenVisionLab.MeasurementDemo/Program.cs)
+예제는 `RotatedCaliperTool.Measure`로 이미 찾은 위아래 직선을 `CaliperEdgePairSelection.Select`에 넘깁니다. 측정 방향 `(0, 1)`은 사진에서 수직 아래쪽입니다.
 
 ```csharp
-var left = RotatedCaliperTool.Measure(image, leftSettings);
-var right = RotatedCaliperTool.Measure(image, rightSettings);
-
-var pair = CaliperEdgePairSelection.Select(
-    new[] { left }, new[] { right }, sectionCenter, sectionDirection,
-    maximumParallelAngleDegrees: 3, maximumSupportDistancePx: 2, equivalentIntersectionPx: 0.35);
+const int stationPitch = 32;
+var sectionCenter = new Point2d(306, 222);
+var sectionDirection = new Point2d(0, 1);
+var pair = CaliperEdgePairSelection.Select(new[] { upper.Fit }, new[] { lower.Fit },
+    sectionCenter, sectionDirection, maximumParallelAngleDegrees: 3,
+    maximumSupportDistancePx: stationPitch / 2.0, equivalentIntersectionPx: 0.35);
 
 double? widthPx = pair.Measurement?.WidthPx;
 ```
 
-한쪽에서 경계가 여러 개 보이면 후보를 모두 `Select`에 넘기세요. 두 경계를 한 쌍으로 정할 수 없을 때는 `pair.Status`에 이유가 남습니다. `Ambiguous`는 가능한 쌍이 여럿이라는 뜻이고, `NoSupportedPair`는 지정한 단면에서 폭을 잴 만한 쌍을 찾지 못했다는 뜻입니다. 공차 판정 전에 이 상태를 확인하세요. [경계 쌍 선택 기준](src/OpenVisionLab.Vision2D/README.md#choose-a-supported-edge-pair)
+결과 그림은 `gap.png`, 두 끝점과 간격은 `results.json`에 저장됩니다. [예제 코드](samples/OpenVisionLab.PhotoEdges/Program.cs) · [두 경계 선택 기준](src/OpenVisionLab.Vision2D/README.md#choose-a-supported-edge-pair)
 
 ## 기능별 모듈
 

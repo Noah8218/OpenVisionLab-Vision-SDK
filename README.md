@@ -17,7 +17,7 @@ Canny traces the edges of the USB lettering and solder pads in this Raspberry Pi
 
 The caliper sampled 15 positions along each strip. The cyan dots show the 14 points it used for each yellow line.
 
-[Input photo](samples/OpenVisionLab.PhotoEdges/input.png) · [Run the example](samples/OpenVisionLab.PhotoEdges/README.md) · [Example source](samples/OpenVisionLab.PhotoEdges/Program.cs) · [Canny wrapper](src/OpenVisionLab.Vision2D/OpenCV/Tool/EdgeDetectionTool.cs) · [Line-fitting code](src/OpenVisionLab.Vision2D/OpenCV/Tool/RotatedCaliperTool.cs)
+[Input photo](samples/OpenVisionLab.PhotoEdges/input.png) · [Run the example](samples/OpenVisionLab.PhotoEdges/README.md) · [Example source](samples/OpenVisionLab.PhotoEdges/Program.cs) · [Canny wrapper](src/OpenVisionLab.Vision2D/OpenCV/Tool/EdgeDetectionTool.cs) · [Line-fitting code](src/OpenVisionLab.Vision2D/OpenCV/Tool/RotatedCaliperTool.cs) · [Measure the gap](#usb-connector-gap)
 
 ## Edge-based template matching
 
@@ -44,7 +44,7 @@ Photo from the [VisA dataset](https://registry.opendata.aws/visa/) by Yang Zou a
 
 ## Run the photo examples
 
-Current source version **3.4.3** · [Changelog](CHANGELOG.md). The [packages available for download](https://github.com/Noah8218/OpenVisionLab-Vision-SDK/releases/tag/v3.3.0-rc.2) are from 3.3.0-rc.2. The commands below build the packages for this checkout.
+Current source version **3.4.4** · [Changelog](CHANGELOG.md). The [packages available for download](https://github.com/Noah8218/OpenVisionLab-Vision-SDK/releases/tag/v3.3.0-rc.2) are from 3.3.0-rc.2. The commands below build the packages for this checkout.
 
 On Windows x64, open PowerShell 7 in the repository root with [.NET SDK 8.0.423](global.json) installed. Leave nuget.org enabled so NuGet can restore dependencies. On Windows Server, the bundled OpenCV runtime also needs Media Foundation.
 
@@ -62,45 +62,42 @@ dotnet run --project $project -c Release --no-restore
 Open `artifacts/photo-edges/edges.png` to see the Canny output and `lines.png` next to it for the line fits. The coordinates are in `results.json` in the same folder. The matching and blob examples can reuse the packages you just built.
 
 <a id="measure-a-slot"></a>
+<a id="measuring-the-gap-between-two-edges"></a>
+<a id="usb-connector-gap"></a>
 
-## Measuring the gap between two edges
+## Measuring the gap between two USB connectors
 
-The [measurement demo](samples/OpenVisionLab.MeasurementDemo/README.md) generates its own grayscale test images. Cyan dots mark the left edge of the slot and orange dots mark the right. The yellow segment shows where the demo measured the width.
+The orange line marks the gap between the two facing metal rims on the Raspberry Pi. At `x = 306`, it runs straight down from the bottom edge of the upper USB connector to the top edge of the lower one.
 
-| Both walls found | Right wall missing |
-| --- | --- |
-| ![Nine points on each wall and a yellow line measuring 20 pixels across the slot](docs/images/measurement-slot-normal.png) | ![Nine points on the left wall, no points on the right, and no width measurement](docs/images/measurement-slot-missing.png) |
-| 20 px, or 10 mm on the demo’s calibrated plane | `NoSupportedPair`. The width is `null`. |
+<a href="samples/OpenVisionLab.PhotoEdges/gap.png"><img src="samples/OpenVisionLab.PhotoEdges/gap.png" width="400" alt="A vertical measurement with both endpoints marked between the two metal USB connectors"></a>
 
-With the same settings, a wider slot measures 24 px (12 mm). The demo gets its millimeter scale from a synthetic calibration grid. To measure a real part, give `PlanarCalibrationTeaching.Teach` the coordinates of the marks on your calibration target and their matching positions in the image. [Planar calibration](src/OpenVisionLab.Vision2D/README.md#teach-a-planar-calibration-and-measure-in-millimeters)
+The fitted edges cross that column at **124.292 px** and **326.695 px**, giving a gap of **202.40 px**. The photo has no calibration scale, so the result is in pixels.
 
-The [demo](samples/OpenVisionLab.MeasurementDemo/README.md) uses the package feed from the photo examples. It saves the slot and corner overlays alongside the measured coordinates in `artifacts/measurement-demo`.
+<a href="samples/OpenVisionLab.PhotoEdges/gap-masked.png"><img src="samples/OpenVisionLab.PhotoEdges/gap-masked.png" width="400" alt="The same photo with the lower edge masked. Only the upper edge is visible and no gap is reported"></a>
 
-```powershell
-$demo = 'samples/OpenVisionLab.MeasurementDemo/OpenVisionLab.MeasurementDemo.csproj'
-dotnet restore $demo -p:SdkPackageVersion=3.4.3 "-p:RestoreAdditionalProjectSources=$feed"
-if ($LASTEXITCODE -ne 0) { throw 'dotnet restore failed' }
-dotnet run --project $demo -c Release --no-restore -p:SdkPackageVersion=3.4.3 -- artifacts/measurement-demo
-```
+Masking the lower rim in the photo leaves the upper edge detectable. With the same settings the SDK returns `NoSupportedPair`, and `widthPx` is `null`.
+
+[Original photo](samples/OpenVisionLab.PhotoEdges/input.png) · [Masked input](samples/OpenVisionLab.PhotoEdges/lower-rim-masked.png) · [Run the example](samples/OpenVisionLab.PhotoEdges/README.md) · [Calibrate for measurements in millimeters](src/OpenVisionLab.Vision2D/README.md#teach-a-planar-calibration-and-measure-in-millimeters)
 
 <a id="2d-quick-start"></a>
+<a id="how-the-width-is-calculated"></a>
 
-### How the width is calculated
+### Reading the gap in C#
 
-`RotatedCaliperTool.Measure` searches for each edge at the position and angle specified in `leftSettings` or `rightSettings`. `CaliperEdgePairSelection.Select` (added in 3.4.0) measures between the two edges where they cross the line defined by `sectionCenter` and `sectionDirection`. Here the measurement runs from left to right in the original image. [Full example](samples/OpenVisionLab.MeasurementDemo/Program.cs)
+Pass the two line fits from `RotatedCaliperTool.Measure` to `CaliperEdgePairSelection.Select`. The direction `(0, 1)` runs straight down the image.
 
 ```csharp
-var left = RotatedCaliperTool.Measure(image, leftSettings);
-var right = RotatedCaliperTool.Measure(image, rightSettings);
-
-var pair = CaliperEdgePairSelection.Select(
-    new[] { left }, new[] { right }, sectionCenter, sectionDirection,
-    maximumParallelAngleDegrees: 3, maximumSupportDistancePx: 2, equivalentIntersectionPx: 0.35);
+const int stationPitch = 32;
+var sectionCenter = new Point2d(306, 222);
+var sectionDirection = new Point2d(0, 1);
+var pair = CaliperEdgePairSelection.Select(new[] { upper.Fit }, new[] { lower.Fit },
+    sectionCenter, sectionDirection, maximumParallelAngleDegrees: 3,
+    maximumSupportDistancePx: stationPitch / 2.0, equivalentIntersectionPx: 0.35);
 
 double? widthPx = pair.Measurement?.WidthPx;
 ```
 
-If a scan finds several possible edges, pass all the candidates on each side to `Select`. Check `pair.Status` before comparing the width against a tolerance. `Ambiguous` means more than one pair fits. `NoSupportedPair` means there is too little evidence for a pair at the measurement line. [How the SDK selects an edge pair](src/OpenVisionLab.Vision2D/README.md#choose-a-supported-edge-pair)
+Open `gap.png` to see the measurement and `results.json` for its endpoints and width. [Example code](samples/OpenVisionLab.PhotoEdges/Program.cs) · [How the SDK selects an edge pair](src/OpenVisionLab.Vision2D/README.md#choose-a-supported-edge-pair)
 
 ## Core capabilities
 

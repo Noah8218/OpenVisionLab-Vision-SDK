@@ -7,6 +7,12 @@ Notable changes to OpenVisionLab Vision SDK. The format follows
 
 ## [Unreleased]
 
+## [3.4.4] - 2026-12-11
+
+### Changed
+
+- The PhotoEdges example measures the gap between two USB connectors on a Raspberry Pi photo. Both READMEs show the measured gap and the result when the lower edge is masked.
+
 ## [3.4.3] - 2026-12-11
 
 ### Changed
