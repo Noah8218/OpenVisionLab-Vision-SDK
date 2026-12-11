@@ -8,7 +8,7 @@ This example uses a cropped photograph of two USB connectors on a Raspberry Pi 3
 
 ### Run
 
-From the repository root on Windows x64, use the local 3.4.2 packages built with the [root README](../../README.md). With the SDK packages in `artifacts/packages` and nuget.org enabled for their dependencies:
+From the repository root on Windows x64, use the local 3.4.3 packages built with the [root README](../../README.md). With the SDK packages in `artifacts/packages` and nuget.org enabled for their dependencies:
 
 ```powershell
 $env:DOTNET_ADD_GLOBAL_TOOLS_TO_PATH = 'false'

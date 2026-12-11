@@ -9,7 +9,7 @@
     <IsPackable>false</IsPackable>
   </PropertyGroup>
   <ItemGroup>
-    <PackageReference Include="OpenVisionLab.Vision2D" Version="[3.4.2]" />
+    <PackageReference Include="OpenVisionLab.Vision2D" Version="[3.4.3]" />
     <None Update="input.png" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

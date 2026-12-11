@@ -1,6 +1,6 @@
 # Blob filtering on a circuit board
 
-The sample reads the included VisA photo and draws a box around each bright component that passes all three filters. Run from the repository root on Windows x64 after building the [3.4.2 local package feed](../../README.md#run-the-photo-examples).
+The sample reads the included VisA photo and draws a box around each bright component that passes all three filters. Run from the repository root on Windows x64 after building the [3.4.3 local package feed](../../README.md#run-the-photo-examples).
 
 ```powershell
 $env:DOTNET_ADD_GLOBAL_TOOLS_TO_PATH = 'false'

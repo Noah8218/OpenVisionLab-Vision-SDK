@@ -7,6 +7,12 @@ Notable changes to OpenVisionLab Vision SDK. The format follows
 
 ## [Unreleased]
 
+## [3.4.3] - 2026-12-11
+
+### Changed
+
+- Refine the English and Korean README descriptions of the inspection photos, C# examples and measurement results.
+
 ## [3.4.2] - 2026-12-11
 
 ### Added
